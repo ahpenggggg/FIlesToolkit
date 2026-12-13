@@ -136,5 +136,8 @@ public class FTMediaLibraryModule: Module {
         PHAssetChangeRequest.deleteAssets(assets)
       }) { ok, _ in promise.resolve(ok) }
     }
+
+    // Photos keeps each item's original file name; it cannot be changed.
+    AsyncFunction("rename") { (_: [[String: String]]) -> [[String: String]] in [] }
   }
 }

@@ -149,7 +149,29 @@ struct ScanItem {
   let size: Int64
   let date: Double       // ms
   let durationMs: Double
+  let nameRank: Int       // SortedNames.rank of the file name
   let info: [String: Any] // JS-facing asset map
+}
+
+/// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
+/// Keep in step with SortedNames.kt (Android).
+enum SortedNames {
+  private static let auto = try! NSRegularExpression(
+    pattern: "^(?:(?:img|vid|pxl|dsc[nf]?|dcim|mvimg|pano|burst|photo|image|video|mov|gopr|gp|dji|sam|wp|p|cimg|imag"
+      + "|screenshot|screen ?recording|screenrecorder|record|snapchat|fb_img|received|signal|whatsapp|telegram"
+      + "|messenger|tiktok|picsart|camera|cam|capture|clip|download|temp|tmp|fullsizerender|edited|lv|trim)"
+      + "(?:[ _\\-.(]|\\d|$)|[\\d _\\-.:()]+$|[0-9a-f\\-]{16,}$)",
+    options: .caseInsensitive)
+  private static let copySuffix = try! NSRegularExpression(
+    pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
+
+  /// 2 = a name a person gave, 1 = such a name with a copy suffix ("bali_001 (1)"), 0 = a camera or app name.
+  static func rank(_ fileName: String) -> Int {
+    let base = (fileName as NSString).deletingPathExtension
+    let range = NSRange(base.startIndex..., in: base)
+    if !base.contains(where: { $0.isLetter }) || auto.firstMatch(in: base, range: range) != nil { return 0 }
+    return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : 2
+  }
 }
 
 struct Group {
@@ -170,6 +192,7 @@ enum DuplicateFinder {
   }
 
   private static func better(_ a: ScanItem, _ b: ScanItem) -> Bool {
+    if a.nameRank != b.nameRank { return a.nameRank > b.nameRank }
     let pa = Int64(a.width) * Int64(a.height), pb = Int64(b.width) * Int64(b.height)
     if pa != pb { return pa > pb }
     if a.size != b.size { return a.size > b.size }

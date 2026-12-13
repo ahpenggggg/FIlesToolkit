@@ -89,7 +89,9 @@ class DuplicatesModule : Module() {
             return groups.map { g ->
                 mapOf(
                     "id" to g.id.toString(),
-                    "members" to g.members.map { m -> MediaRegistry.asset(m.item) + ("similarity" to m.similarity) },
+                    "members" to g.members.map { m -> MediaRegistry.asset(m.item) + ("similarity" to m.similarity) +
+                        ("sortedName" to (SortedNames.rank(m.item.name) == 2))
+                    },
                 )
             }
         } finally {

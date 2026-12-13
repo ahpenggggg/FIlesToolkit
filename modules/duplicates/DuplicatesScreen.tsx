@@ -1,7 +1,7 @@
 import Slider from '@react-native-community/slider';
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   ActionButton,
   Button,
@@ -23,7 +23,7 @@ import {
   type Progress,
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
-import { bytes, duration, plural } from '@/lib/format';
+import { bytes, duration, plural, shortDate } from '@/lib/format';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
 import { useTaskLock } from '@/lib/tasks';
@@ -86,6 +86,7 @@ export default function DuplicatesScreen() {
     () => groups.flatMap((g) => g.members).filter((m) => selected.has(m.id)).reduce((n, m) => n + m.size, 0),
     [groups, selected],
   );
+  const renames = useMemo(() => plannedRenames(groups, selected), [groups, selected]);
   const orphanGroups = useMemo(() => groups.filter((g) => g.members.every((m) => selected.has(m.id))).length, [groups, selected]);
 
   const doDelete = async () => {
@@ -94,14 +95,30 @@ export default function DuplicatesScreen() {
     try {
       const ok = await MediaLibrary.trash(ids);
       if (!ok) return;
+      // Trash first: it frees the sorted name for the kept copy that takes it.
+      let renamed: { id: string; name: string }[] = [];
+      if (renames.size > 0) {
+        try {
+          renamed = await MediaLibrary.rename([...renames].map(([id, name]) => ({ id, name })));
+        } catch {
+          // Reported below as not renamed.
+        }
+      }
       const gone = new Set(ids);
+      const newName = new Map(renamed.map((r) => [r.id, r.name]));
       setGroups((gs) =>
         gs
-          .map((g) => ({ ...g, members: g.members.filter((m) => !gone.has(m.id)) }))
+          .map((g) => ({
+            ...g,
+            members: g.members.filter((m) => !gone.has(m.id)).map((m) => (newName.has(m.id) ? { ...m, name: newName.get(m.id)! } : m)),
+          }))
           .filter((g) => g.members.length >= 2),
       );
       setSelected(new Set());
-      Alert.alert('Done', `${plural(ids.length, 'item')} moved to ${trashName()} · ${bytes(selectedBytes)} freed`);
+      const lines = [`${plural(ids.length, 'item')} moved to ${trashName()} · ${bytes(selectedBytes)} freed`];
+      if (renamed.length > 0) lines.push(`${plural(renamed.length, 'kept copy', 'kept copies')} took the sorted name.`);
+      if (renamed.length < renames.size) lines.push(`${plural(renames.size - renamed.length, 'kept copy', 'kept copies')} could not be renamed.`);
+      Alert.alert('Done', lines.join('\n'));
     } catch (e) {
       Alert.alert('Delete failed', errorMessage(e));
     } finally {
@@ -160,7 +177,7 @@ export default function DuplicatesScreen() {
         <FastList
           data={groups}
           keyExtractor={(g) => g.id}
-          extraData={selected}
+          extraData={renames}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
           ItemSeparatorComponent={Gap}
           backToTop
@@ -182,7 +199,7 @@ export default function DuplicatesScreen() {
               </View>
             </View>
           }
-          renderItem={({ item }) => <GroupCard group={item} selected={selected} onToggle={toggle} />}
+          renderItem={({ item }) => <GroupCard group={item} selected={selected} renames={renames} onToggle={toggle} />}
         />
       </ToolScreen>
     );
@@ -204,7 +221,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups near-identical items, keeps the best copy of each group (highest resolution, then largest file) and pre-selects the rest. Everything runs on your phone."
+        body="Groups near-identical items, keeps the best copy of each group and pre-selects the rest. A file you've named yourself (like bali_001) is always kept; otherwise the highest resolution, then largest file. Everything runs on your phone."
       />
       {scope.card}
 
@@ -251,7 +268,17 @@ export default function DuplicatesScreen() {
   );
 }
 
-function GroupCard({ group, selected, onToggle }: { group: DupGroup; selected: Set<string>; onToggle: (id: string) => void }) {
+function GroupCard({
+  group,
+  selected,
+  renames,
+  onToggle,
+}: {
+  group: DupGroup;
+  selected: Set<string>;
+  renames: Map<string, string>;
+  onToggle: (id: string) => void;
+}) {
   const c = usePalette();
   const all = group.members.every((m) => selected.has(m.id));
   const reclaim = group.members.filter((m) => selected.has(m.id)).reduce((n, m) => n + m.size, 0);
@@ -274,15 +301,28 @@ function GroupCard({ group, selected, onToggle }: { group: DupGroup; selected: S
       ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingTop: 4, paddingHorizontal: 16 }}>
         {group.members.map((m, i) => (
-          <Tile key={m.id} m={m} keeper={i === 0} selected={selected.has(m.id)} onPress={() => onToggle(m.id)} />
+          <Tile key={m.id} m={m} keeper={i === 0} selected={selected.has(m.id)} renameTo={renames.get(m.id)} onPress={() => onToggle(m.id)} />
         ))}
       </ScrollView>
     </Card>
   );
 }
 
-function Tile({ m, keeper, selected, onPress }: { m: DupMember; keeper: boolean; selected: boolean; onPress: () => void }) {
+function Tile({
+  m,
+  keeper,
+  selected,
+  renameTo,
+  onPress,
+}: {
+  m: DupMember;
+  keeper: boolean;
+  selected: boolean;
+  renameTo?: string;
+  onPress: () => void;
+}) {
   const c = usePalette();
+  const date = shortDate(m.dateTaken);
   return (
     <Pressable onPress={onPress} style={{ width: 120 }}>
       <View style={[styles.tile, { borderColor: selected ? c.danger : keeper ? c.good : 'transparent', backgroundColor: c.sunken }]}>
@@ -290,9 +330,9 @@ function Tile({ m, keeper, selected, onPress }: { m: DupMember; keeper: boolean;
         {selected ? <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.38)' }]} /> : null}
         {keeper ? (
           <View style={[styles.badge, { backgroundColor: c.good }]}>
-            <Icon name="star" size={11} color="#fff" />
+            <Icon name={m.sortedName ? 'tag' : 'star'} size={11} color="#fff" />
             <Txt v="label" color="#fff" style={{ fontSize: 9, letterSpacing: 0.6 }}>
-              Best
+              {m.sortedName ? 'Named' : 'Best'}
             </Txt>
           </View>
         ) : null}
@@ -311,10 +351,23 @@ function Tile({ m, keeper, selected, onPress }: { m: DupMember; keeper: boolean;
       <Txt v="smallStrong" style={{ marginTop: 6 }} color={selected ? c.danger : c.ink}>
         {keeper ? 'Kept by default' : `${m.similarity}% match`}
       </Txt>
+      <Txt v="caption" color={c.ink} numberOfLines={1} ellipsizeMode="middle">
+        {m.name}
+      </Txt>
+      {renameTo ? (
+        <Txt v="caption" color={c.accent} numberOfLines={1} ellipsizeMode="middle">
+          {`→ ${renameTo}`}
+        </Txt>
+      ) : null}
       <Txt v="caption" color={c.muted} numberOfLines={1}>
         {m.width > 0 ? `${m.width}×${m.height} · ` : ''}
         {bytes(m.size)}
       </Txt>
+      {date ? (
+        <Txt v="caption" color={c.muted} numberOfLines={1}>
+          {date}
+        </Txt>
+      ) : null}
     </Pressable>
   );
 }
@@ -324,6 +377,25 @@ const Gap = () => <View style={{ height: 12 }} />;
 function defaultSelection(groups: DupGroup[]) {
   return new Set(groups.flatMap((g) => g.members.slice(1).map((m) => m.id)));
 }
+
+/**
+ * Kept copy id → new name. When a sorted name ("bali_001.jpg") is being deleted and only unsorted copies are kept,
+ * the first kept copy takes that name (with its own extension). Android only: Photos can't rename.
+ */
+function plannedRenames(groups: DupGroup[], selected: Set<string>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (Platform.OS !== 'android') return out;
+  for (const g of groups) {
+    const source = g.members.find((m) => m.sortedName && selected.has(m.id));
+    const kept = g.members.filter((m) => !selected.has(m.id));
+    if (!source || kept.length === 0 || kept.some((m) => m.sortedName)) continue;
+    out.set(kept[0].id, stem(source.name) + extension(kept[0].name));
+  }
+  return out;
+}
+
+const stem = (name: string) => (name.lastIndexOf('.') > 0 ? name.slice(0, name.lastIndexOf('.')) : name);
+const extension = (name: string) => (name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.')) : '');
 
 const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
