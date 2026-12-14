@@ -23,11 +23,12 @@ object SortedNames {
     private val copySuffix = Regex("(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", RegexOption.IGNORE_CASE)
 
     /**
-     * Exactly {ALLCAPS}_{number}, as the File Renamer writes: capital letters, one underscore, digits (BALI_00001,
-     * IMG_00862). Nothing else counts: no lower case (bali_001, Bali_00001), spaces, symbols or more underscores
+     * Exactly {ALLCAPS}_{number}, as the File Renamer writes: letters with no lower case, one underscore, digits.
+     * Letters without case count as capitals, so Chinese is fine (BALI_00001, IMG_00862, IMG陈金品_123, 陈金品_123).
+     * Nothing else counts: no lower case (bali_001, Bali_00001, img陈金品_123), spaces, symbols or more underscores
      * (IMG_FB_123, FBGRP~28).
      */
-    private val numberedName = Regex("^\\p{Lu}+_\\d+$")
+    private val numberedName = Regex("^[\\p{Lu}\\p{Lt}\\p{Lo}\\p{Lm}]+_\\d+$")
 
     /**
      * 4 = {ALLCAPS}_{number} with an ordinary word (ISABE_123), 3 = {ALLCAPS}_{number} with a camera or app word

@@ -171,10 +171,11 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
-  /// Exactly {ALLCAPS}_{number}, as the File Renamer writes: capital letters, one underscore, digits (BALI_00001,
-  /// IMG_00862). Nothing else counts: no lower case (bali_001, Bali_00001), spaces, symbols or more underscores
+  /// Exactly {ALLCAPS}_{number}, as the File Renamer writes: letters with no lower case, one underscore, digits.
+  /// Letters without case count as capitals, so Chinese is fine (BALI_00001, IMG_00862, IMG陈金品_123, 陈金品_123).
+  /// Nothing else counts: no lower case (bali_001, Bali_00001, img陈金品_123), spaces, symbols or more underscores
   /// (IMG_FB_123, FBGRP~28).
-  private static let numberedName = try! NSRegularExpression(pattern: "^\\p{Lu}+_\\d+$")
+  private static let numberedName = try! NSRegularExpression(pattern: "^[\\p{Lu}\\p{Lt}\\p{Lo}\\p{Lm}]+_\\d+$")
 
   /// 4 = {ALLCAPS}_{number} with an ordinary word (ISABE_123), 3 = {ALLCAPS}_{number} with a camera or app word
   /// (VID_123, IMG_00862), 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
