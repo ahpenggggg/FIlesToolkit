@@ -102,6 +102,24 @@ class CleanerModule : Module() {
             }
         }
 
+        /** Gives Trash files their own names back, which takes them out of Trash. */
+        AsyncFunction("restore") { paths: List<String>, promise: Promise ->
+            work = launchFor(promise) {
+                Storage.requireAccess()
+                progress("Restoring", 0, paths.size.toLong())
+                val outcome = Cleaner(ctx) { ensureActive() }.restore(paths.map(::File)) { done ->
+                    progress("Restoring", done.toLong(), paths.size.toLong())
+                }
+                // Let the media library see both: the Trash name gone and the file back under its own name.
+                val changed = outcome.restored.flatMap { listOf(it.first, it.second) }
+                if (changed.isNotEmpty()) MediaScannerConnection.scanFile(ctx, changed.toTypedArray(), null, null)
+                mapOf(
+                    "restored" to outcome.restored.map { (from, to) -> mapOf("from" to from, "to" to to) },
+                    "failed" to outcome.failed,
+                )
+            }
+        }
+
         /** Stops scan or clean (its promise rejects with E_CANCELLED); what was already deleted stays deleted. */
         Function("cancel") { work?.cancel() }
 

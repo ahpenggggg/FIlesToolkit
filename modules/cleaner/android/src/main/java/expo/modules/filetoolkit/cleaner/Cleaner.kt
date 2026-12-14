@@ -8,6 +8,9 @@ class Found(val file: File, val kind: Kind, val size: Long, val files: Int, val 
 
 class CleanOutcome(val cleaned: List<String>, val failed: Int, val freed: Long)
 
+/** [restored]: each Trash file's path and the path it has now, under its own name again. */
+class RestoreOutcome(val restored: List<Pair<String, String>>, val failed: Int)
+
 /** Finds what can be cleaned on every storage volume, and removes what was chosen after checking it again. */
 class Cleaner(private val ctx: Context, private val check: () -> Unit) {
 
@@ -118,19 +121,70 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
         val cleaned = ArrayList<String>()
         var failed = 0
         var freed = 0L
+        // Huawei Trash backups that wouldn't go yet: HarmonyOS sometimes needs a moment after the first rename.
+        val retry = ArrayList<File>()
         items.forEachIndexed { i, (file, kind) ->
             check()
             val root = roots.firstOrNull { file.path.startsWith("$it/") }
             if (root != null && !Rules.isLink(file) && stillQualifies(file, file.path.substring(root.length + 1), kind)) {
                 stranded = false
                 freed += remove(file)
-                if (file.exists() || stranded) failed++ else cleaned += file.path
+                when {
+                    stranded -> failed++
+                    !file.exists() -> cleaned += file.path
+                    Rules.isHuaweiTrash(file.name) -> retry += file
+                    else -> failed++
+                }
             } else {
                 failed++
             }
             onItem(i + 1)
         }
+        if (retry.isNotEmpty()) Thread.sleep(RETRY_PAUSE_MS)
+        for (file in retry) {
+            check()
+            stranded = false
+            freed += remove(file)
+            if (file.exists() || stranded) failed++ else cleaned += file.path
+        }
         return CleanOutcome(cleaned, failed, freed)
+    }
+
+    /**
+     * Gives Trash files their own names back (".trashed-<expiry>-IMG_1.jpg" and Huawei's
+     * "..trashed-<expiry>-IMG_1.jpg.hwbk" become IMG_1.jpg), which takes them out of Trash. A name that's
+     * taken gets " (1)", " (2)" … before its extension. Files that changed since the scan are left alone.
+     */
+    fun restore(files: List<File>, onItem: (Int) -> Unit): RestoreOutcome {
+        val roots = Storage.roots(ctx).map { it.first.path }
+        val restored = ArrayList<Pair<String, String>>()
+        var failed = 0
+        files.forEachIndexed { i, file ->
+            check()
+            val original = Rules.originalName(file.name)
+            val dir = file.parentFile
+            val inStorage = roots.any { file.path.startsWith("$it/") }
+            if (original == null || dir == null || !inStorage || Rules.isLink(file) || !file.isFile) {
+                failed++
+            } else {
+                val target = freeName(dir, original)
+                if (file.renameTo(target)) restored += file.path to target.path else failed++
+            }
+            onItem(i + 1)
+        }
+        return RestoreOutcome(restored, failed)
+    }
+
+    /** [name] in [dir], or "name (1).ext", "name (2).ext" … when it's taken. */
+    private fun freeName(dir: File, name: String): File {
+        var file = File(dir, name)
+        if (!file.exists()) return file
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        val stem = name.substring(0, dot)
+        val ext = name.substring(dot)
+        var n = 1
+        while (file.exists()) file = File(dir, "$stem (${n++})$ext")
+        return file
     }
 
     private fun stillQualifies(file: File, rel: String, kind: Kind): Boolean {
@@ -165,20 +219,29 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
 
     /**
      * Deletes one file or empty folder. HarmonyOS refuses to delete its Trash backups ("..trashed-…-name.jpg.hwbk")
-     * but lets them be renamed, and once the .hwbk ending is gone they delete like any file. If that delete
-     * still fails, the file gets its own name back.
+     * but lets them be renamed, and once renamed they delete like any file. The new name is a plain one, not
+     * another "..trashed-" name HarmonyOS might still guard, and the delete is tried a few times because it can
+     * fail right after the rename. If it still fails, the file gets its own name back.
      */
     private fun delete(file: File): Boolean {
         if (file.delete()) return true
         if (!file.isFile || !Rules.isHuaweiTrash(file.name)) return false
         val dir = file.parentFile ?: return false
-        val base = file.name.removeSuffix(".hwbk")
-        var plain = File(dir, base)
-        var n = 1
-        while (plain.exists()) plain = File(dir, "$base.${n++}")
+        val plain = File(dir, ".ftdelete-${System.nanoTime()}")
         if (!file.renameTo(plain)) return false
-        if (plain.delete()) return true
+        for (pause in DELETE_PAUSES_MS) {
+            if (plain.delete() || !plain.exists()) return true
+            Thread.sleep(pause)
+        }
+        if (plain.delete() || !plain.exists()) return true
         if (!plain.renameTo(file)) stranded = true
         return false
+    }
+
+    private companion object {
+        /** Waits between delete attempts of a renamed Huawei backup. */
+        val DELETE_PAUSES_MS = longArrayOf(50, 150, 300)
+        /** Wait before the second pass over Huawei backups that didn't go the first time. */
+        const val RETRY_PAUSE_MS = 1000L
     }
 }
