@@ -20,6 +20,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -57,13 +58,14 @@ class DuplicatesModule : Module() {
 
     private suspend fun scan(o: ScanOptions): List<Map<String, Any?>> {
         val filter = FolderFilter(o.folderIds.toSet(), o.includeSubfolders)
-        // v3: photos also hash their turned / mirrored orientations, so v2 entries are rebuilt once.
-        val cache = HashCache(File(ctx.filesDir, "hashes_v3.tsv"))
+        // v4: Czkawka-style fingerprints (Mean hash for photos, sound for videos); older caches are rebuilt once.
+        val cache = HashCache(File(ctx.filesDir, "hashes_v4.tsv"))
         val contents = HashCache(File(ctx.filesDir, "contents_v1.tsv"))
         progress("Reading media library…", 0, 0)
         try {
             val items = withContext(Dispatchers.IO) {
                 File(ctx.filesDir, "hashes_v2.tsv").delete()
+                File(ctx.filesDir, "hashes_v3.tsv").delete()
                 cache.load()
                 contents.load()
                 MediaScanner.query(ctx, o.photos, o.videos, filter)
@@ -72,13 +74,14 @@ class DuplicatesModule : Module() {
             val total = items.size
             val done = AtomicInteger(0)
             progress("Analyzing", 0, total)
-            val gate = Semaphore(4)
+            // Like Czkawka, use every core: photos are CPU-bound, videos mostly audio decoding (software codecs).
+            val gate = Semaphore(Runtime.getRuntime().availableProcessors().coerceIn(4, 8))
             val entries = coroutineScope {
                 items.map { item ->
                     async(Dispatchers.IO) {
                         gate.withPermit {
                             ensureActive()
-                            val sig = cache.get(item) ?: Hasher.signature(ctx, item)?.also { cache.put(item, it) }
+                            val sig = cache.get(item) ?: Hasher.signature(ctx, item) { isActive }?.also { cache.put(item, it) }
                             val d = done.incrementAndGet()
                             if (d % 20 == 0 || d == total) progress("Analyzing", d, total)
                             sig?.let { item to it }

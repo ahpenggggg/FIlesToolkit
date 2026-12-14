@@ -1,7 +1,11 @@
 package expo.modules.filetoolkit.duplicates
 
 import expo.modules.filetoolkit.medialibrary.MediaItem
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.stream.Collectors
+import java.util.stream.IntStream
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -14,13 +18,26 @@ data class DupGroup(val id: Long, val members: List<GroupMember>) {
     val isVideo: Boolean get() = members.first().item.isVideo
 }
 
+/**
+ * Groups look-alikes the way Czkawka / Cedinia do (see [Grouping], [Chromaprint], [MeanHash]):
+ *  - photos: Mean hashes at most [tolerance] bits apart (15 of 256 at 80%, Cedinia's default), turned or mirrored too
+ *  - videos with sound: the same sound for ≥ 90% of the shorter one ("clip in longer"), so re-encoded,
+ *    trimmed or shortened copies are found whatever their frames look like
+ *  - videos without usable sound: the Mean hashes of 5 frames
+ */
 object DuplicateFinder {
 
-    /**
-     * Two groups are NOT merged if the link between them is this much weaker than how tight they are internally.
-     * E.g. A≈A' at 96% and B≈B' at 99%, but A≈B only 86% → 96−86 = 10 > 5 → kept as two groups.
-     */
-    private const val SPLIT_GAP = 0.05
+    /** Hamming distance shown as similarity: 0 bits = 100%, 15 bits = 80%, 75 bits = 0%. */
+    private const val BITS_AT_ZERO = 75.0
+
+    fun tolerance(threshold: Double): Int = floor((1.0 - threshold) * BITS_AT_ZERO + 1e-9).toInt().coerceAtLeast(0)
+
+    private fun percent(distance: Int): Int = (max(0.0, 1.0 - distance / BITS_AT_ZERO) * 100).roundToInt()
+
+    // Cedinia's "clip in longer" audio preset.
+    private const val AUDIO_MAX_DIFFERENCE = 4.0 // mean differing bits (of 32) for a stretch to count
+    private const val AUDIO_LENGTH_RATIO = 0.05  // shorter / longer
+    private const val AUDIO_COVERAGE = 0.90      // share of the shorter one that must match
 
     // Best copy first: a name the user gave ("BALI_00001") whatever its quality, then highest resolution,
     // then largest file, then oldest (most likely the original).
@@ -50,10 +67,13 @@ object DuplicateFinder {
         }
         val usable = entries.filter { it.second.usable && it.first.id !in hidden }
         val photos = usable.filter { !it.first.isVideo }
-        val videos = usable.filter { it.first.isVideo }
+        val heard = usable.filter { it.first.isVideo && it.second.hasAudio }
+        val seen = usable.filter { it.first.isVideo && !it.second.hasAudio }
         val total = usable.size
-        val alike = cluster(photos, threshold) { onProgress(it, total) } +
-            cluster(videos, threshold) { onProgress(photos.size + it, total) }
+        val tol = tolerance(threshold)
+        val alike = photoGroups(photos, tol) { onProgress(it, total) } +
+            audioGroups(heard, max(AUDIO_COVERAGE, threshold)) { onProgress(photos.size + it, total) } +
+            frameGroups(seen, tol) { onProgress(photos.size + heard.size + it, total) }
         onProgress(total, total)
 
         // Each item is the best of its exact set, so the keeper stays first; copies follow the item they match.
@@ -78,110 +98,134 @@ object DuplicateFinder {
         }
     }
 
+    /** Photos: identical hashes share a node; nodes within [tol] bits (any turn / mirror) are grouped by [Grouping]. */
+    private fun photoGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, progress: (Int) -> Unit): List<DupGroup> {
+        if (list.size < 2) return emptyList()
+        val index = LinkedHashMap<List<Long>, MutableList<Int>>()
+        list.forEachIndexed { i, (_, sig) -> index.getOrPut(sig.hash!!.toList()) { mutableListOf() } += i }
+        val nodes = index.keys.map { it.toLongArray() }
+        val items = index.values.toList()
+        val m = nodes.size
+        val turned = nodes.map { Bits.orientations(it) }
+        val ones = IntArray(m) { Bits.ones(nodes[it]) }
+
+        // Turning / mirroring only moves bits, so the count of 1s can't change: a gap > tol rules a pair out cheaply.
+        fun distance(i: Int, j: Int, prune: Boolean = true): Int {
+            if (prune && abs(ones[i] - ones[j]) > tol) return Int.MAX_VALUE
+            var best = Int.MAX_VALUE
+            for (t in turned[i]) {
+                val d = Bits.distance(t, nodes[j])
+                if (d < best) best = d
+                if (best == 0) break
+            }
+            return best
+        }
+
+        val done = AtomicInteger(0)
+        val links = IntStream.range(0, m).parallel().mapToObj { i ->
+            val out = ArrayList<Grouping.Link>()
+            for (j in i + 1 until m) {
+                val d = distance(i, j)
+                if (d <= tol) {
+                    out += Grouping.Link(i, d, j)
+                    out += Grouping.Link(j, d, i)
+                }
+            }
+            val n = done.incrementAndGet()
+            if (n % 200 == 0) progress(n * list.size / m)
+            out
+        }.collect(Collectors.toList()).flatten()
+
+        val multi = BooleanArray(m) { items[it].size > 1 }
+        return Grouping.stars(m, multi, links).map { star ->
+            val nodesIn = listOf(star.parent) + star.children.map { it.first }
+            val members = nodesIn.flatMap { n -> items[n].map { it to n } }
+            val sorted = members.sortedWith(compareBy(bestFirst) { list[it.first].first })
+            val keeperNode = sorted.first().second
+            val keeper = list[sorted.first().first].first
+            DupGroup(keeper.id, sorted.mapIndexed { k, (i, node) ->
+                val d = if (node == keeperNode) 0 else distance(node, keeperNode, prune = false)
+                GroupMember(list[i].first, if (k == 0) 100 else percent(d))
+            })
+        }
+    }
+
     /**
-     * Agglomerative clustering, closest pairs first (complete linkage):
-     *  1. Score every pair; keep those ≥ threshold.
-     *  2. Walk pairs from most to least similar, merging their groups only if
-     *     a) EVERY item in the merged group is ≥ threshold similar to every other (no chains), and
-     *     b) the link isn't much weaker than the groups' own tightness ([SPLIT_GAP]),
-     *        so copies of A stay with A and copies of B stay with B.
-     *  3. In each group the best-quality item is the keeper; all others are directly ≥ threshold to it.
+     * Videos by sound (Czkawka's compare_audio_fingerprints): best copy first, each takes every not-yet-grouped video
+     * whose sound matches it for [coverage] of the shorter one.
      */
-    private fun cluster(
-        list: List<Pair<MediaItem, Signature>>,
-        threshold: Double,
-        progress: (Int) -> Unit,
-    ): List<DupGroup> {
-        val n = list.size
-        if (n < 2) return emptyList()
-
-        // ---- 1. pair scores ----
-        val sims = HashMap<Long, Double>()
-        val pairs = ArrayList<Triple<Int, Int, Double>>()
-        for (i in 0 until n) {
-            if (i % 50 == 0) progress(i)
-            val (a, sa) = list[i]
-            for (j in i + 1 until n) {
-                val (b, sb) = list[j]
-                if (!shapesMatch(a, b)) continue
-                if (a.isVideo && !durationsMatch(a, b)) continue
-                val s = sa.similarity(sb, threshold)
-                if (s >= threshold) {
-                    sims[key(i, j, n)] = s
-                    pairs += Triple(i, j, s)
-                }
-            }
-        }
-        if (pairs.isEmpty()) return emptyList()
-        pairs.sortByDescending { it.third }
-
-        // ---- 2. merge closest first ----
-        val clusterOf = IntArray(n) { it }
-        val members = HashMap<Int, MutableList<Int>>()
-        val tightness = HashMap<Int, Double>()   // weakest internal link; absent = singleton
-        fun membersOf(c: Int) = members.getOrPut(c) { mutableListOf(c) }
-
-        for ((i, j, _) in pairs) {
-            val ci = clusterOf[i]
-            val cj = clusterOf[j]
-            if (ci == cj) continue
-            val mi = membersOf(ci)
-            val mj = membersOf(cj)
-
-            // Weakest link between the two groups; a missing pair means < threshold → can't merge.
-            var cross = 1.0
-            loop@ for (x in mi) {
-                for (y in mj) {
-                    val s = sims[key(x, y, n)]
-                    if (s == null) { cross = -1.0; break@loop }
-                    if (s < cross) cross = s
-                }
-            }
-            if (cross < threshold) continue
-
-            val ti = tightness[ci]
-            val tj = tightness[cj]
-            val tight = listOfNotNull(ti, tj).minOrNull()
-            if (tight != null && tight - cross > SPLIT_GAP) continue
-
-            // merge cj into ci
-            mi.addAll(mj)
-            for (y in mj) clusterOf[y] = ci
-            members.remove(cj)
-            tightness.remove(cj)
-            tightness[ci] = minOf(cross, ti ?: 1.0, tj ?: 1.0)
-        }
-
-        // ---- 3. build groups ----
+    private fun audioGroups(list: List<Pair<MediaItem, Signature>>, coverage: Double, progress: (Int) -> Unit): List<DupGroup> {
+        if (list.size < 2) return emptyList()
+        val order = list.indices.sortedWith(compareBy(bestFirst) { list[it].first })
+        val prepared = list.map { Chromaprint.Prepared(it.second.audio!!) }
+        val used = BooleanArray(list.size)
         val out = ArrayList<DupGroup>()
-        for ((_, idx) in members) {
-            if (idx.size < 2) continue
-            val sorted = idx.sortedWith(compareBy(bestFirst) { list[it].first })
-            val keeper = sorted.first()
-            val keeperItem = list[keeper].first
-            val gm = ArrayList<GroupMember>(sorted.size)
-            gm += GroupMember(keeperItem, 100)
-            for (o in sorted.drop(1)) {
-                val s = sims[key(keeper, o, n)] ?: threshold
-                gm += GroupMember(list[o].first, (s * 100).roundToInt())
-            }
-            out += DupGroup(keeperItem.id, gm)
+        order.forEachIndexed { step, f ->
+            if (step % 10 == 0) progress(step)
+            if (used[f]) return@forEachIndexed
+            val fs = list[f].second
+            val hits = IntStream.range(0, list.size).parallel().mapToObj { e ->
+                if (e == f || used[e]) return@mapToObj null
+                val es = list[e].second
+                val shorter = min(fs.audioSeconds, es.audioSeconds)
+                val longer = max(fs.audioSeconds, es.audioSeconds)
+                if (longer <= 0.0 || shorter / longer < AUDIO_LENGTH_RATIO) return@mapToObj null
+                val matched = Chromaprint.match(prepared[f], prepared[e])
+                    .filter { it.score < AUDIO_MAX_DIFFERENCE }
+                    .sumOf { it.items }
+                // Share of the shorter fingerprint (not of its decoded length, which also counts the ~2.6 s
+                // Chromaprint needs to warm up, so a 12 s copy could never reach 90%).
+                val share = matched.toDouble() / min(prepared[f].fp.size, prepared[e].fp.size)
+                if (share >= coverage) e to share else null
+            }.collect(Collectors.toList()).filterNotNull()
+            if (hits.isEmpty()) return@forEachIndexed
+            used[f] = true
+            hits.forEach { used[it.first] = true }
+            val members = listOf(GroupMember(list[f].first, 100)) +
+                hits.sortedWith(compareBy(bestFirst) { list[it.first].first })
+                    .map { (e, share) -> GroupMember(list[e].first, (min(1.0, share) * 100).roundToInt()) }
+            out += DupGroup(list[f].first.id, members)
         }
         return out
     }
 
-    private fun key(a: Int, b: Int, n: Int): Long {
-        val lo = min(a, b)
-        val hi = max(a, b)
-        return lo.toLong() * n + hi
-    }
-
-    /** Same aspect ratio (±12%), orientation-agnostic. Different shapes = different picture or a heavy crop. */
-    private fun shapesMatch(a: MediaItem, b: MediaItem): Boolean {
-        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return true
-        val ra = max(a.width, a.height).toDouble() / min(a.width, a.height)
-        val rb = max(b.width, b.height).toDouble() / min(b.width, b.height)
-        return abs(ra - rb) / max(ra, rb) <= 0.12
+    /** Videos without usable sound: mean distance of their frames' hashes, frame by frame, grouped by [Grouping]. */
+    private fun frameGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, progress: (Int) -> Unit): List<DupGroup> {
+        val n = list.size
+        if (n < 2) return emptyList()
+        fun distance(i: Int, j: Int): Int {
+            val (a, sa) = list[i]
+            val (b, sb) = list[j]
+            if (!durationsMatch(a, b)) return Int.MAX_VALUE
+            var sum = 0
+            var count = 0
+            for (k in 0 until min(sa.frames.size, sb.frames.size)) {
+                val x = sa.frames[k] ?: continue
+                val y = sb.frames[k] ?: continue
+                sum += Bits.distance(x, y)
+                count++
+            }
+            val required = if (sa.frames.size > 1 && sb.frames.size > 1) 2 else 1
+            return if (count < required) Int.MAX_VALUE else (sum.toDouble() / count).roundToInt()
+        }
+        val links = ArrayList<Grouping.Link>()
+        for (i in 0 until n) {
+            if (i % 50 == 0) progress(i)
+            for (j in i + 1 until n) {
+                val d = distance(i, j)
+                if (d <= tol) {
+                    links += Grouping.Link(i, d, j)
+                    links += Grouping.Link(j, d, i)
+                }
+            }
+        }
+        return Grouping.stars(n, BooleanArray(n), links).map { star ->
+            val idx = (listOf(star.parent) + star.children.map { it.first }).sortedWith(compareBy(bestFirst) { list[it].first })
+            val keeper = idx.first()
+            DupGroup(list[keeper].first.id, idx.mapIndexed { k, i ->
+                GroupMember(list[i].first, if (k == 0) 100 else percent(min(distance(min(i, keeper), max(i, keeper)), BITS_AT_ZERO.toInt())))
+            })
+        }
     }
 
     private fun durationsMatch(a: MediaItem, b: MediaItem): Boolean {

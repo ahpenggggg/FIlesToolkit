@@ -4,7 +4,7 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 
 | Tool | What it does |
 |---|---|
-| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos, plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
+| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos and, on Android, videos with the same sound (re-encoded, trimmed or cut-down copies; see [how matching works](#duplicates-how-matching-works-android)), plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
 | **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) using x264, in the background with a progress notification. |
 | **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
@@ -71,7 +71,7 @@ src/lib/                 settings.ts (persisted state, AsyncStorage), tasks.ts (
 modules/
   duplicates/            Duplicates
     DuplicatesScreen.tsx, settings.ts, engine.ts (typed native API)
-    android/ ios/        fingerprinting (256-bit DCT pHash + 8×8 colour, cached) and grouping
+    android/ ios/        fingerprinting and grouping (Android: Czkawka-style Mean hash + Chromaprint sound; iOS: DCT pHash + colour)
   compress/              Compress video (Android)
     CompressScreen.tsx, plan.ts (output size, skip rules), settings.ts, engine.ts
     android/             Transcoder.kt (decode → scale → x264 → MP4, AAC audio), X264.kt + cpp/x264_bridge.c
@@ -119,11 +119,21 @@ Feature modules declare their shared module as a native dependency: `implementat
 | | Android (Kotlin) | iOS (Swift) |
 |---|---|---|
 | Media library | MediaStore, real folder tree | PhotoKit, albums |
-| Fingerprints | 256-bit DCT pHash + 8×8 colour, cached | same algorithm, ported |
-| Grouping | closest-pairs-first, complete linkage, 5% split gap | same, ported |
+| Fingerprints | photos: 256-bit Mean hash (Czkawka); videos: Chromaprint of the sound, frame hashes if silent; cached | 256-bit DCT pHash + 8×8 colour, cached |
+| Grouping | Czkawka: closest parent; videos by shared sound | closest-pairs-first, complete linkage, 5% split gap |
 | Delete | system Trash dialog (30 days) | Recently Deleted (system dialog) |
 | Folder access | in-app folder tree, All files access | Files folder picker, saved bookmark |
 | Renaming | `File.renameTo`, two-phase | `FileManager.moveItem`, two-phase |
+
+## Duplicates: how matching works (Android)
+
+Ported from [Czkawka](https://github.com/qarmin/czkawka) and its Android app Cedinia, with their default settings:
+
+- **Photos:** a 256-bit *Mean* hash (`image_hasher`, 16×16, Triangle filter): grayscale, shrink to 16×16, one bit per cell for "at least as bright as the average". Two photos match when few bits differ: the slider's 80% allows 15 of 256 (Cedinia's *Medium*), 95% allows 3. The 7 turned and mirrored versions of each hash are compared too. Groups form as in Czkawka: each photo joins the closest photo within reach, which becomes the group's parent.
+- **Videos with sound:** the first audio track is decoded (MediaExtractor + MediaCodec, first 20 minutes), mixed to mono, resampled to 11025 Hz and turned into a Chromaprint fingerprint, ported from [rusty-chromaprint](https://github.com/darksv/rusty-chromaprint) (MIT). Two videos match when their sound lines up for at least 90% of the shorter one (Cedinia's *clip in longer* preset: stretches averaging under 4 of 32 differing bits, lengths at least 1:20 apart, sound of 10 s or more). This catches re-encoded, re-shared, trimmed and cut-down copies whatever their frames look like. The 90% is measured on the fingerprint, which skips Chromaprint's first ~2.6 s, so an identical 12 s clip scores 100%.
+- **Videos that are silent, have no sound or are shorter than 10 s:** Mean hashes of 5 frames, compared frame by frame, for videos of about the same length.
+
+Fingerprints are cached (`hashes_v4.tsv`), so a rescan only reads new or changed files. Hashing uses up to 8 cores.
 
 ## Compress video (Android)
 

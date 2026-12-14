@@ -225,7 +225,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups exact copies and near-identical items (rotated or mirrored photos too), keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
+        body="Groups exact copies and near-identical items (rotated or mirrored photos too, and on Android videos with the same sound), keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
       />
       {scope.card}
 
@@ -258,8 +258,9 @@ export default function DuplicatesScreen() {
           </Txt>
         </View>
         <Txt v="caption" color={c.muted}>
-          Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical
-          shots. 60–70% catches burst shots — review before deleting.
+          {Platform.OS === 'android'
+            ? 'Photos are compared the way Czkawka does: 80% lets up to 15 of 256 brightness bits differ (resized, re-saved or re-shared copies); 60–70% also catches burst shots, so review before deleting. Videos with sound are matched by their sound (copies, re-encodes, trims and clips of 10 s or more); silent or shorter ones by their frames.'
+            : 'Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical shots. 60–70% catches burst shots — review before deleting.'}
         </Txt>
       </Card>
 
