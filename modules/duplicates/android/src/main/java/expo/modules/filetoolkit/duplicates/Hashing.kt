@@ -21,7 +21,8 @@ object Hasher {
     private fun image(context: Context, item: MediaItem): Signature {
         val bmp = context.contentResolver.loadThumbnail(item.uri, Size(256, 256), null)
         try {
-            return Signature(video = false, hash = hashOf(bmp))
+            val (px, w, h) = pixels(bmp)
+            return Signature(video = false, hash = MeanHash.of(px, w, h), colours = MeanHash.colours(px, w, h))
         } finally {
             bmp.recycle()
         }
@@ -57,11 +58,16 @@ object Hasher {
     }
 
     private fun hashOf(source: Bitmap): LongArray? {
+        val (px, w, h) = pixels(source)
+        return MeanHash.of(px, w, h)
+    }
+
+    private fun pixels(source: Bitmap): Triple<IntArray, Int, Int> {
         val soft = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
         try {
             val px = IntArray(soft.width * soft.height)
             soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
-            return MeanHash.of(px, soft.width, soft.height)
+            return Triple(px, soft.width, soft.height)
         } finally {
             if (soft !== source) soft.recycle()
         }

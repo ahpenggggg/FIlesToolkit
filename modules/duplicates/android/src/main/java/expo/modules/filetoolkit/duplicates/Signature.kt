@@ -33,6 +33,34 @@ object MeanHash {
         return if (ones == 0 || ones == BITS) null else bits
     }
 
+    /**
+     * 8×8 RGB grid (192 bytes, row-major, R G B per cell), shrunk with the same triangle filter. The Mean hash only
+     * says which parts are brighter than the picture's own average, so a dark and a bright picture with the same
+     * light layout hash alike: this colour check tells them apart.
+     */
+    fun colours(px: IntArray, w: Int, h: Int): ByteArray {
+        val out = ByteArray(GRID * GRID * 3)
+        for ((ch, shift) in intArrayOf(16, 8, 0).withIndex()) {
+            val plane = FloatArray(w * h) { ((px[it] shr shift) and 0xFF).toFloat() }
+            val small = resize(plane, w, h, GRID, GRID)
+            for (i in 0 until GRID * GRID) out[i * 3 + ch] = small[i].roundToInt().coerceIn(0, 255).toByte()
+        }
+        return out
+    }
+
+    const val GRID = 8
+
+    /** Colour similarity of grids [a] and [b], with [b] seen in orientation [k]: mean RGB gap 0 → 1.0, ≥ 48 of 255 → 0. */
+    fun colourSimilarity(a: ByteArray, b: ByteArray, k: Int): Double {
+        var sum = 0
+        for (y in 0 until GRID) for (x in 0 until GRID) {
+            val i = (y * GRID + x) * 3
+            val j = Orientation.source(k, x, y, GRID) * 3
+            for (c in 0 until 3) sum += abs((a[i + c].toInt() and 0xFF) - (b[j + c].toInt() and 0xFF))
+        }
+        return max(0.0, 1.0 - sum.toDouble() / a.size / 48.0)
+    }
+
     /** Separable resize with a triangle kernel widened by the shrink ratio (the image crate's `resize`, Triangle). */
     private fun resize(src: FloatArray, w: Int, h: Int, nw: Int, nh: Int): FloatArray {
         val tmp = FloatArray(w * nh) // vertical pass first, as the image crate does
@@ -89,7 +117,7 @@ object Bits {
         IntArray(MeanHash.BITS) { i -> Orientation.source(k, i % MeanHash.SIDE, i / MeanHash.SIDE, MeanHash.SIDE) }
     }
 
-    /** The hashes of the 8 ways to turn / mirror the picture ([0] = as it is). */
+    /** The hashes of the 8 ways to turn / mirror the picture ([0] = as it is); [k] matches [Orientation.source] k. */
     fun orientations(h: LongArray): Array<LongArray> = Array(8) { k ->
         if (k == 0) h else {
             val out = LongArray(h.size)
@@ -118,13 +146,14 @@ object Orientation {
 
 /**
  * Fingerprint of one item.
- *  - photo: [hash] (Mean hash); null = flat picture
+ *  - photo: [hash] (Mean hash; null = flat picture) and [colours] (8×8 RGB grid)
  *  - video: [audio] Chromaprint fingerprint of its sound over [audioSeconds] decoded (empty = silent or no sound),
  *    and, only when the sound can't be used, [frames]: Mean hashes of 5 frames.
  */
 class Signature(
     val video: Boolean,
     val hash: LongArray? = null,
+    val colours: ByteArray? = null,
     val audio: IntArray? = null,
     val audioSeconds: Double = 0.0,
     val frames: List<LongArray?> = emptyList(),
@@ -132,9 +161,9 @@ class Signature(
     /** Sound long enough to compare (Cedinia's "clip in longer" preset: at least 10 s). */
     val hasAudio: Boolean get() = audio != null && audio.isNotEmpty() && audioSeconds >= MIN_AUDIO_SECONDS
 
-    val usable: Boolean get() = if (video) hasAudio || frames.any { it != null } else hash != null
+    val usable: Boolean get() = if (video) hasAudio || frames.any { it != null } else hash != null && colours != null
 
-    fun encode(): String = if (!video) "p" + hex(hash) else buildString {
+    fun encode(): String = if (!video) "p" + hex(hash) + ":" + (colours?.let { Base64.getEncoder().encodeToString(it) } ?: "-") else buildString {
         append('v').append(String.format(java.util.Locale.ROOT, "%.1f", audioSeconds)).append('|')
         val a = audio
         if (a == null) append('-') else {
@@ -158,7 +187,12 @@ class Signature(
 
         fun decode(s: String): Signature? = runCatching {
             when (s.firstOrNull()) {
-                'p' -> Signature(video = false, hash = unhex(s.substring(1)))
+                'p' -> {
+                    // Photos hashed before the colour check was added have no ':' part: hash them again.
+                    val parts = s.substring(1).split(':')
+                    val colours = if (parts[1] == "-") null else Base64.getDecoder().decode(parts[1]).also { require(it.size == 192) }
+                    Signature(video = false, hash = unhex(parts[0]), colours = colours)
+                }
                 'v' -> {
                     val parts = s.substring(1).split('|')
                     val audio = if (parts[1] == "-") null else {

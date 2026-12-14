@@ -20,7 +20,8 @@ data class DupGroup(val id: Long, val members: List<GroupMember>) {
 
 /**
  * Groups look-alikes the way Czkawka / Cedinia do (see [Grouping], [Chromaprint], [MeanHash]):
- *  - photos: Mean hashes at most [tolerance] bits apart (15 of 256 at 80%, Cedinia's default), turned or mirrored too
+ *  - photos: Mean hashes at most [tolerance] bits apart (15 of 256 at 80%, Cedinia's default), turned or mirrored too,
+ *    plus a shape and colour check of our own (the Mean hash alone groups unrelated pictures with the same light layout)
  *  - videos with sound: the same sound for ≥ 90% of the shorter one ("clip in longer"), so re-encoded,
  *    trimmed or shortened copies are found whatever their frames look like
  *  - videos without usable sound: the Mean hashes of 5 frames
@@ -98,56 +99,72 @@ object DuplicateFinder {
         }
     }
 
-    /** Photos: identical hashes share a node; nodes within [tol] bits (any turn / mirror) are grouped by [Grouping]. */
-    private fun photoGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, progress: (Int) -> Unit): List<DupGroup> {
-        if (list.size < 2) return emptyList()
-        val index = LinkedHashMap<List<Long>, MutableList<Int>>()
-        list.forEachIndexed { i, (_, sig) -> index.getOrPut(sig.hash!!.toList()) { mutableListOf() } += i }
-        val nodes = index.keys.map { it.toLongArray() }
-        val items = index.values.toList()
-        val m = nodes.size
-        val turned = nodes.map { Bits.orientations(it) }
-        val ones = IntArray(m) { Bits.ones(nodes[it]) }
+    // Checks on top of Czkawka's Mean hash, which only sees which parts are brighter than the picture's own average:
+    // a dark and a bright picture, or a picture and a coincidentally similar turned one, can hash alike.
+    private const val SHAPE_GAP = 0.12         // aspect ratios (long side / short side) at most 12% apart
+    private const val COLOUR_FLOOR = 0.60       // 8×8 colour grids at least this alike
+    private const val TURNED_COLOUR_FLOOR = 0.80 // … and more so for a turned / mirrored match (a real one is identical)
 
-        // Turning / mirroring only moves bits, so the count of 1s can't change: a gap > tol rules a pair out cheaply.
-        fun distance(i: Int, j: Int, prune: Boolean = true): Int {
-            if (prune && abs(ones[i] - ones[j]) > tol) return Int.MAX_VALUE
+    /**
+     * Photos: Mean hashes at most [tol] bits apart, as they are or turned / mirrored, of the same shape and colours;
+     * grouped by [Grouping] (Czkawka's closest parent).
+     */
+    private fun photoGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, progress: (Int) -> Unit): List<DupGroup> {
+        val n = list.size
+        if (n < 2) return emptyList()
+        val hashes = list.map { it.second.hash!! }
+        val colours = list.map { it.second.colours!! }
+        val turned = hashes.map { Bits.orientations(it) }
+        val ones = IntArray(n) { Bits.ones(hashes[it]) }
+
+        /** Bits apart of the closest acceptable orientation of [j] to [i], or [Int.MAX_VALUE]. */
+        fun distance(i: Int, j: Int): Int {
+            // Turning / mirroring only moves bits, so the count of 1s can't change: a gap > tol rules a pair out cheaply.
+            if (abs(ones[i] - ones[j]) > tol) return Int.MAX_VALUE
+            if (!shapesMatch(list[i].first, list[j].first)) return Int.MAX_VALUE
             var best = Int.MAX_VALUE
-            for (t in turned[i]) {
-                val d = Bits.distance(t, nodes[j])
-                if (d < best) best = d
-                if (best == 0) break
+            for (k in 0 until 8) {
+                val d = Bits.distance(hashes[i], turned[j][k])
+                if (d > tol || d >= best) continue
+                val floor = if (k == 0) COLOUR_FLOOR else TURNED_COLOUR_FLOOR
+                if (MeanHash.colourSimilarity(colours[i], colours[j], k) >= floor) best = d
             }
             return best
         }
 
+        /** For display: closest orientation, no checks. */
+        fun bitsApart(i: Int, j: Int): Int = turned[j].minOf { Bits.distance(hashes[i], it) }
+
         val done = AtomicInteger(0)
-        val links = IntStream.range(0, m).parallel().mapToObj { i ->
+        val links = IntStream.range(0, n).parallel().mapToObj { i ->
             val out = ArrayList<Grouping.Link>()
-            for (j in i + 1 until m) {
+            for (j in i + 1 until n) {
                 val d = distance(i, j)
                 if (d <= tol) {
                     out += Grouping.Link(i, d, j)
                     out += Grouping.Link(j, d, i)
                 }
             }
-            val n = done.incrementAndGet()
-            if (n % 200 == 0) progress(n * list.size / m)
+            val c = done.incrementAndGet()
+            if (c % 200 == 0) progress(c)
             out
         }.collect(Collectors.toList()).flatten()
 
-        val multi = BooleanArray(m) { items[it].size > 1 }
-        return Grouping.stars(m, multi, links).map { star ->
-            val nodesIn = listOf(star.parent) + star.children.map { it.first }
-            val members = nodesIn.flatMap { n -> items[n].map { it to n } }
-            val sorted = members.sortedWith(compareBy(bestFirst) { list[it.first].first })
-            val keeperNode = sorted.first().second
-            val keeper = list[sorted.first().first].first
-            DupGroup(keeper.id, sorted.mapIndexed { k, (i, node) ->
-                val d = if (node == keeperNode) 0 else distance(node, keeperNode, prune = false)
-                GroupMember(list[i].first, if (k == 0) 100 else percent(d))
+        return Grouping.stars(n, BooleanArray(n), links).map { star ->
+            val idx = (listOf(star.parent) + star.children.map { it.first }).sortedWith(compareBy(bestFirst) { list[it].first })
+            val keeper = idx.first()
+            DupGroup(list[keeper].first.id, idx.mapIndexed { k, i ->
+                GroupMember(list[i].first, if (k == 0) 100 else percent(bitsApart(keeper, i)))
             })
         }
+    }
+
+    /** Same aspect ratio (±12%), whichever way up. Different shapes = different picture or a heavy crop. */
+    private fun shapesMatch(a: MediaItem, b: MediaItem): Boolean {
+        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return true
+        val ra = max(a.width, a.height).toDouble() / min(a.width, a.height)
+        val rb = max(b.width, b.height).toDouble() / min(b.width, b.height)
+        return abs(ra - rb) / max(ra, rb) <= SHAPE_GAP
     }
 
     /**
