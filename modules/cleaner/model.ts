@@ -26,6 +26,12 @@ export const KINDS: KindInfo[] = [
     icon: 'delete-clock-outline',
   },
   {
+    key: 'trash',
+    title: 'Trash',
+    note: 'Files moved to Trash in the last 30 days, by this app or any other. They could still be restored; cleaning deletes them now for good. Off unless you turn it on.',
+    icon: 'delete-outline',
+  },
+  {
     key: 'expiredPending',
     title: 'Unfinished saves',
     note: 'Files an app started saving but never finished, past their expiry.',

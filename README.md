@@ -6,7 +6,7 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 |---|---|
 | **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos, plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
 | **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) using x264, in the background with a progress notification. |
-| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders. Anything over 50 MB is listed to check first. |
+| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
 | **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
 | **Archives** (Android) | Creates ZIPs from files and folders, with an AES-256 password and/or split into parts; extracts ZIP (incl. split and password), RAR 4/5 (incl. password and multi-part) and 7Z. |
@@ -151,6 +151,7 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 |---|---|
 | Leftovers of removed apps | `Android/media/<package>` folders of apps that are no longer installed (apps removed with "keep data" count as installed) |
 | Expired Trash | `.trashed-<expiry>-name` files whose 30 days in Trash ran out but that the system never removed |
+| Trash (off by default) | `.trashed-<expiry>-name` files still within their 30 days, which could otherwise be restored; cleaning deletes them now |
 | Unfinished saves | `.pending-<expiry>-name` files an app never finished, past their expiry |
 | Temporary files | `.tmp`, `.temp`, `.crdownload`, `.part`, `.partial`, and unfinished torrents (`.!qB`, `.!ut`, `.bc!`, `.aria2`), untouched for 24 hours |
 | Installer files (APKs) | `.apk`, `.apks`, `.xapk`, `.apkm` files untouched for 10 minutes. Each row shows the app and version inside and whether it's **Installed** (same or newer version), **Newer than installed**, **Not installed**, or **Can't check** (split bundles, damaged files). Only **Installed** ones are selected for you, and APKs are never locked under the 50 MB check |
@@ -162,7 +163,7 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 
 - **Over 50 MB:** such items are never selected for you. They are listed first under **Check before cleaning**, locked, and can be selected only after you open them: a folder shows its biggest files, a file opens in another app.
 - **Deleted for good:** cleaned items don't go to Trash. Each one is checked again just before it is deleted, so anything that changed since the scan (a folder that got a file, an app that was reinstalled) is left alone.
-- Inside `Android/` only the leftovers above are touched; inside hidden folders only expired Trash and unfinished saves. Hidden files are kept, except `.DS_Store`, `._name` and `.swp`. `Android/data` and `Android/obb` can't be read by any app since Android 11.
+- Inside `Android/` only the leftovers above are touched; inside hidden folders only Trash and unfinished saves. Hidden files are kept, except `.DS_Store`, `._name` and `.swp`. `Android/data` and `Android/obb` can't be read by any app since Android 11.
 
 ## Folder names
 

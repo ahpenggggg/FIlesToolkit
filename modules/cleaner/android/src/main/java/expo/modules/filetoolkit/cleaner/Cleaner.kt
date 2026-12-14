@@ -138,6 +138,9 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
         return when (kind) {
             Kind.ORPHAN_APP -> file.isDirectory && Rules.isOrphanApp(ctx, rel)
             Kind.EMPTY_FOLDER -> file.isDirectory && Rules.mayRemoveEmptyFolder(file, rel, inHidden, now) && Rules.hasNoFiles(file)
+            // Still Trash, or its 30 days ran out since the scan: either way it can go.
+            Kind.TRASH -> file.isFile && !Rules.isAppArea(rel) &&
+                Rules.fileKind(file, rel, inHidden, now).let { it == Kind.TRASH || it == Kind.EXPIRED_TRASH }
             else -> file.isFile && !Rules.isAppArea(rel) && Rules.fileKind(file, rel, inHidden, now) == kind
         }
     }

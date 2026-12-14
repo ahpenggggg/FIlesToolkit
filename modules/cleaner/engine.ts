@@ -6,6 +6,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 export type CleanKind =
   | 'orphanApp'
   | 'expiredTrash'
+  | 'trash'
   | 'expiredPending'
   | 'temp'
   | 'apk'

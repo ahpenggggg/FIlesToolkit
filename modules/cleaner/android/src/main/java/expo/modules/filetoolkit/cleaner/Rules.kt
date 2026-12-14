@@ -13,6 +13,8 @@ enum class Kind(val key: String) {
     ORPHAN_APP("orphanApp"),
     /** ".trashed-…" files whose 30 days in Trash ran out but that the system never removed. */
     EXPIRED_TRASH("expiredTrash"),
+    /** ".trashed-…" files still within their 30 days in Trash (could still be restored). Off unless asked for. */
+    TRASH("trash"),
     /** ".pending-…" files an app started saving and never finished, past their expiry. */
     EXPIRED_PENDING("expiredPending"),
     /** .tmp files and unfinished downloads. */
@@ -90,8 +92,9 @@ object Rules {
         val name = file.name
         EXPIRING.matchEntire(name)?.let { match ->
             val expires = match.groupValues[2].toLongOrNull() ?: return null
-            if (expires * 1000 >= now) return null
-            return if (match.groupValues[1] == "trashed") Kind.EXPIRED_TRASH else Kind.EXPIRED_PENDING
+            val trashed = match.groupValues[1] == "trashed"
+            if (expires * 1000 >= now) return if (trashed) Kind.TRASH else null
+            return if (trashed) Kind.EXPIRED_TRASH else Kind.EXPIRED_PENDING
         }
         if (inHidden) return null
         val ext = name.substringAfterLast('.', "").lowercase()
