@@ -5,7 +5,7 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 | Tool | What it does |
 |---|---|
 | **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos and, on Android, videos with the same sound (re-encoded, trimmed or cut-down copies; see [how matching works](#duplicates-how-matching-works-android)), plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
-| **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) using x264, in the background with a progress notification. |
+| **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) in H.265 (x265, default) or H.264 (x264), in the background with a progress notification. |
 | **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
 | **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
@@ -74,9 +74,10 @@ modules/
     android/ ios/        fingerprinting and grouping (Android: Czkawka-style Mean hash + Chromaprint sound; iOS: DCT pHash + colour)
   compress/              Compress video (Android)
     CompressScreen.tsx, plan.ts (output size, skip rules), settings.ts, engine.ts
-    android/             Transcoder.kt (decode → scale → x264 → MP4, AAC audio), X264.kt + cpp/x264_bridge.c
-                         (JNI, Lanczos-3 scaler), CompressService.kt (foreground service), x264/ (prebuilt
-                         static libraries per ABI and build.sh)
+    android/             Transcoder.kt (decode → scale → x265 or x264 → MP4, AAC audio), VideoEncoder.kt,
+                         X265.kt / X264.kt + cpp/x265_bridge.c, x264_bridge.c (JNI), cpp/scaler.h (Lanczos-3),
+                         CompressService.kt (foreground service), x265/ and x264/ (prebuilt static libraries
+                         per ABI and build.sh)
   cleaner/               System cleaner (Android)
     CleanerScreen.tsx, ReviewSheet.tsx (check an item over 50 MB), model.ts (kinds, 50 MB rule, rows), engine.ts
     android/             Rules.kt (what can be cleaned), Cleaner.kt (scan, re-check and delete), CleanerModule.kt
@@ -142,12 +143,13 @@ Fingerprints are cached (`hashes_v4.tsv`), so a rescan only reads new or changed
 
 ## Compress video (Android)
 
-Fixed settings, copied from HandBrake's default preset (**Fast 1080p30**) with *Resolution Limit* set to **720p HD**, at **RF 26** (RF 28 looked slightly blocky) — no knobs:
+Settings copied from HandBrake's default preset (**Fast 1080p30**) with *Resolution Limit* set to **720p HD**, at **RF 26** (RF 28 looked slightly blocky). The only choice is the codec:
 
 | | |
 |---|---|
-| Video | H.264 with **x264** (the encoder HandBrake uses), preset *fast*, profile Main, level 4.0, constant quality **RF 26**, keyframes at most 10 s apart |
-| Picture | fitted inside 1280×720 (720×1280 for portrait), aspect ratio kept, never enlarged; Lanczos-3 scaling |
+| Video (default) | H.265 / HEVC with **x265** (HandBrake's H.265 encoder), preset *fast*, profile Main, constant quality **RF 26**, keyframes at most 10 s apart |
+| Video (*any player*) | H.264 with **x264** (HandBrake's H.264 encoder), preset *fast*, profile Main, level 4.0, constant quality **RF 26**, keyframes at most 10 s apart |
+| Picture | short side brought down to 720 (1080p and 4K 16:9 → 1280×720, a 1080×2400 phone clip → 720×1600, ultra-wide 2560×1080 → 1706×720), aspect ratio kept, never below 720p and never enlarged; Lanczos-3 scaling. (HandBrake's 720p HD fits inside a 1280×720 box instead, which would shrink tall phone videos to 576×1280.) |
 | Frame rate | same as the source, capped at 30 fps |
 | Audio | AAC 160 kbps stereo |
 | Container | MP4, rotation kept |
@@ -156,7 +158,9 @@ Constant quality (RF) means the bitrate follows the picture: busy scenes get mor
 
 Checked against desktop x264 at the same settings (`ffmpeg -c:v libx264 -preset fast -crf 28 -profile:v main -level 4.0`, Lanczos scaling, tested while the app used RF 28): same picture quality (SSIM 0.984 vs 0.984 on a 1080p → 720p clip).
 
-**Licence:** x264 is GPL-2.0-or-later, so an APK that contains it must be distributed under the GPL (fine for personal and sideloaded use). Rebuild the libraries with `modules/compress/android/x264/build.sh <x264 source>` (the commit used is in `X264_COMMIT`).
+**Why H.265 is the default:** on five phone videos (1080p → 720p, desktop ffmpeg, both preset *fast* at CRF 26) x265 scored the same VMAF as x264 (within 1.5 points) with files **33–61% smaller**, but took 1.6–4× as long to encode. H.265 plays on Android 5+, iPhones, Macs and modern TVs; Windows needs the free *HEVC Video Extensions* and some old TVs can't play it, which is what the H.264 option is for.
+
+**Licence:** x264 and x265 are GPL-2.0-or-later, so an APK that contains them must be distributed under the GPL (fine for personal and sideloaded use). Rebuild the libraries with `modules/compress/android/x264/build.sh <x264 source>` (the commit used is in `X264_COMMIT`) and `modules/compress/android/x265/build.sh <x265 source>` (the x265 4.1 release tarball, see `X265_VERSION`).
 
 ## System cleaner (Android)
 

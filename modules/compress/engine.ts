@@ -1,7 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 import type { MediaAsset } from '../media-library';
 
-/** Native video compressor (Android): x264 with HandBrake's settings, a quality check, and save. */
+/** Native video compressor (Android): x265 or x264 with HandBrake's settings, a quality check, and save. */
 
 export interface VideoAsset extends MediaAsset {
   readable: boolean;
@@ -31,6 +31,8 @@ export interface CompressOptions {
   id: string;
   /** Shown in the notification, e.g. "2 of 5". */
   label: string;
+  /** 'h265' (x265, default) or 'h264' (x264). */
+  codec?: 'h265' | 'h264';
 }
 
 export type CompressResult =

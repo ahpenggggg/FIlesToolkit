@@ -1,7 +1,7 @@
 {
   "name": "filetoolkit-compress",
   "version": "1.0.0",
-  "description": "FileToolkit Compress video: x264 with HandBrake settings (Android)",
+  "description": "FileToolkit Compress video: x265 / x264 with HandBrake settings (Android)",
   "main": "index.ts",
   "types": "index.ts",
   "license": "GPL-2.0-or-later",
