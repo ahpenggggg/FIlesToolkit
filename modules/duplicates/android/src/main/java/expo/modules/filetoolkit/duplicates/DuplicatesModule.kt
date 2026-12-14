@@ -92,7 +92,7 @@ class DuplicatesModule : Module() {
                     "members" to g.members.map { m ->
                         val rank = SortedNames.rank(m.item.name)
                         MediaRegistry.asset(m.item) + ("similarity" to m.similarity) +
-                            ("sortedName" to (rank >= SortedNames.NAMED)) + ("renamed" to (rank == SortedNames.RENAMED))
+                            ("sortedName" to (rank >= SortedNames.NAMED)) + ("renamed" to (rank >= SortedNames.PROTECTED))
                     },
                 )
             }

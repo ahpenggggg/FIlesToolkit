@@ -68,6 +68,7 @@ public class FTDuplicatesModule: Module {
         id: a.localIdentifier, isVideo: a.mediaType == .video, width: a.pixelWidth, height: a.pixelHeight,
         size: MediaLibrary.fileSize(res), date: (a.creationDate?.timeIntervalSince1970 ?? 0) * 1000, durationMs: a.duration * 1000,
         nameRank: SortedNames.rank(res?.originalFilename ?? ""),
+        nameCapitals: SortedNames.capitals(res?.originalFilename ?? ""),
         info: MediaLibrary.assetMap(a, folder: folder, res: res)
       )
       lock.lock()
@@ -90,7 +91,7 @@ public class FTDuplicatesModule: Module {
           var info = m.item.info
           info["similarity"] = m.similarity
           info["sortedName"] = m.item.nameRank >= SortedNames.named
-          info["renamed"] = m.item.nameRank == SortedNames.renamed
+          info["renamed"] = m.item.nameRank >= SortedNames.protected
           return info
         },
       ]

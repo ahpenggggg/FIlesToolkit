@@ -14,7 +14,7 @@ export interface DupMember extends MediaAsset {
 
 export interface DupGroup {
   id: string;
-  /** members[0] is the best copy (kept by default): a numbered name first, then another sorted name, then quality. */
+  /** members[0] is the best copy (kept by default): a {name}_{number} name first (an ordinary word over a camera or app word, then more capitals), then another sorted name, then quality. */
   members: DupMember[];
 }
 

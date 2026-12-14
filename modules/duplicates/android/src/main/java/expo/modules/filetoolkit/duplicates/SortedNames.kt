@@ -3,12 +3,14 @@ package expo.modules.filetoolkit.duplicates
 /**
  * Tells file names a person gave ("bali_001.jpg", "Sunset.png") from ones a camera or app gave
  * ("IMG_1234.jpg", "PXL_2024….jpg", "WhatsApp Image ….jpeg", "Screenshot_….png", "20240101_120000.jpg").
- * Names exactly {name}_{number} ("bali_001.jpg", "Bali_00001.jpg", "IMG_00862.jpg") rank above everything.
+ * Names exactly {name}_{number} ("isabe_123.jpg", "Bali_00001.jpg", "IMG_00862.jpg") rank above everything and are
+ * protected: never pre-selected. Among them an ordinary word beats a camera or app word (isabe_123 over vid_123).
  * Keep in step with SortedNames in ios/Fingerprint.swift.
  */
 object SortedNames {
-    /** 3 = a numbered name ({name}_{number}), 2 = another name a person gave. */
-    const val RENAMED = 3
+    /** Ranks at or above this are {name}_{number}: protected. */
+    const val PROTECTED = 3
+    /** Ranks at or above this are names a person gave. */
     const val NAMED = 2
 
     private val auto = Regex(
@@ -26,11 +28,19 @@ object SortedNames {
      */
     private val numberedName = Regex("^\\p{L}+_\\d+$")
 
-    /** 3 = a numbered name, 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name. */
+    /**
+     * 4 = {name}_{number} with an ordinary word (isabe_123), 3 = {name}_{number} with a camera or app word (vid_123,
+     * IMG_00862), 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
+     */
     fun rank(fileName: String): Int {
         val base = fileName.substringBeforeLast('.')
-        if (numberedName.matches(base)) return RENAMED
-        if (base.none { it.isLetter() } || auto.containsMatchIn(base)) return 0
+        val cameraWord = auto.containsMatchIn(base)
+        if (numberedName.matches(base)) return if (cameraWord) PROTECTED else PROTECTED + 1
+        if (base.none { it.isLetter() } || cameraWord) return 0
         return if (copySuffix.containsMatchIn(base)) 1 else NAMED
     }
+
+    /** Tie-break between protected names of the same rank: more capitals first (RECEIVED_123 over received_123). */
+    fun capitals(fileName: String): Int =
+        if (rank(fileName) >= PROTECTED) fileName.substringBeforeLast('.').count { it.isUpperCase() } else 0
 }
