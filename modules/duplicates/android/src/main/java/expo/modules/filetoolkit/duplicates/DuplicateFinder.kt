@@ -6,7 +6,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-data class GroupMember(val item: MediaItem, val similarity: Int)
+/** [exact]: byte-identical to the keeper. (A copy of another member carries that member's similarity.) */
+data class GroupMember(val item: MediaItem, val similarity: Int, val exact: Boolean = false)
 
 /** [members] first entry is the item kept by default (best quality). [id] = that keeper's MediaStore id. */
 data class DupGroup(val id: Long, val members: List<GroupMember>) {
@@ -28,18 +29,49 @@ object DuplicateFinder {
         .thenByDescending { it.size }
         .thenBy { it.dateTaken.takeIf { t -> t > 0 } ?: (it.dateModified * 1000) }
 
+    /**
+     * @param exact sets of byte-identical items ([ExactCopies]). Only the best of each set is compared by look;
+     * the others join its group as exact copies, and a set that looks like nothing else is a group of its own.
+     */
     fun find(
         entries: List<Pair<MediaItem, Signature>>,
+        exact: List<List<MediaItem>>,
         threshold: Double,
         onProgress: (done: Int, total: Int) -> Unit,
     ): List<DupGroup> {
-        val usable = entries.filter { it.second.usable }
+        val twins = HashMap<Long, List<MediaItem>>() // best of a set → the other copies
+        val bestOf = HashMap<Long, MediaItem>()
+        val hidden = HashSet<Long>()
+        for (set in exact) {
+            val sorted = set.sortedWith(bestFirst)
+            twins[sorted[0].id] = sorted.drop(1)
+            bestOf[sorted[0].id] = sorted[0]
+            sorted.drop(1).forEach { hidden += it.id }
+        }
+        val usable = entries.filter { it.second.usable && it.first.id !in hidden }
         val photos = usable.filter { !it.first.isVideo }
         val videos = usable.filter { it.first.isVideo }
         val total = usable.size
-        val groups = cluster(photos, threshold) { onProgress(it, total) } +
+        val alike = cluster(photos, threshold) { onProgress(it, total) } +
             cluster(videos, threshold) { onProgress(photos.size + it, total) }
         onProgress(total, total)
+
+        // Each item is the best of its exact set, so the keeper stays first; copies follow the item they match.
+        val grouped = HashSet<Long>()
+        val groups = ArrayList<DupGroup>()
+        for (g in alike) {
+            val members = ArrayList<GroupMember>()
+            g.members.forEachIndexed { i, m ->
+                members += m
+                grouped += m.item.id
+                twins[m.item.id]?.forEach { members += GroupMember(it, if (i == 0) 100 else m.similarity, exact = i == 0) }
+            }
+            groups += DupGroup(g.id, members)
+        }
+        for ((best, copies) in twins) {
+            if (best in grouped) continue
+            groups += DupGroup(best, listOf(GroupMember(bestOf.getValue(best), 100)) + copies.map { GroupMember(it, 100, exact = true) })
+        }
         return groups.sortedByDescending { g ->
             val k = g.members.first().item
             k.dateTaken.takeIf { it > 0 } ?: (k.dateModified * 1000)

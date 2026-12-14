@@ -225,7 +225,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups near-identical items, keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
+        body="Groups exact copies and near-identical items (rotated or mirrored photos too), keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
       />
       {scope.card}
 
@@ -353,7 +353,7 @@ function Tile({
         ) : null}
       </View>
       <Txt v="smallStrong" style={{ marginTop: 6 }} color={selected ? c.danger : c.ink}>
-        {keeper ? 'Kept by default' : m.renamed ? `Renamed · ${m.similarity}% match` : `${m.similarity}% match`}
+        {keeper ? 'Kept by default' : `${m.renamed ? 'Renamed · ' : ''}${m.exact ? 'Exact copy' : `${m.similarity}% match`}`}
       </Txt>
       <Txt v="caption" color={c.ink} numberOfLines={1} ellipsizeMode="middle">
         {m.name}

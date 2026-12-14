@@ -57,11 +57,15 @@ class DuplicatesModule : Module() {
 
     private suspend fun scan(o: ScanOptions): List<Map<String, Any?>> {
         val filter = FolderFilter(o.folderIds.toSet(), o.includeSubfolders)
-        val cache = HashCache(File(ctx.filesDir, "hashes_v2.tsv"))
+        // v3: photos also hash their turned / mirrored orientations, so v2 entries are rebuilt once.
+        val cache = HashCache(File(ctx.filesDir, "hashes_v3.tsv"))
+        val contents = HashCache(File(ctx.filesDir, "contents_v1.tsv"))
         progress("Reading media library…", 0, 0)
         try {
             val items = withContext(Dispatchers.IO) {
+                File(ctx.filesDir, "hashes_v2.tsv").delete()
                 cache.load()
+                contents.load()
                 MediaScanner.query(ctx, o.photos, o.videos, filter)
             }
             items.forEach(MediaRegistry::remember)
@@ -82,22 +86,32 @@ class DuplicatesModule : Module() {
                     }
                 }.awaitAll().filterNotNull()
             }
-            if (o.photos && o.videos && o.folderIds.isEmpty()) cache.prune(items.map(cache::key).toSet())
+            if (o.photos && o.videos && o.folderIds.isEmpty()) {
+                val keys = items.map(cache::key).toSet()
+                cache.prune(keys)
+                contents.prune(keys)
+            }
+
+            progress("Finding exact copies", 0, 0)
+            val exact = ExactCopies.find(ctx, items, contents) { d, t -> progress("Finding exact copies", d, t) }
 
             progress("Comparing", 0, entries.size)
-            val groups = DuplicateFinder.find(entries, o.threshold) { d, t -> progress("Comparing", d, t) }
+            val groups = DuplicateFinder.find(entries, exact, o.threshold) { d, t -> progress("Comparing", d, t) }
             return groups.map { g ->
                 mapOf(
                     "id" to g.id.toString(),
                     "members" to g.members.map { m ->
                         val rank = SortedNames.rank(m.item.name)
-                        MediaRegistry.asset(m.item) + ("similarity" to m.similarity) +
+                        MediaRegistry.asset(m.item) + ("similarity" to m.similarity) + ("exact" to m.exact) +
                             ("sortedName" to (rank >= SortedNames.NAMED)) + ("renamed" to (rank >= SortedNames.PROTECTED))
                     },
                 )
             }
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { runCatching { cache.save() } }
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { cache.save() }
+                runCatching { contents.save() }
+            }
         }
     }
 

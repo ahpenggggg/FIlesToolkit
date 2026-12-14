@@ -6,6 +6,8 @@ import type { MediaAsset } from '../media-library';
 export interface DupMember extends MediaAsset {
   /** 0–100, vs the group's first member (the keeper). */
   similarity: number;
+  /** Byte-identical copy (same file content) of the keeper. Android only. */
+  exact?: boolean;
   /** The file name looks given by the user ("bali_001.jpg"), not by a camera or app ("IMG_1234.jpg"). */
   sortedName: boolean;
   /** Exactly {ALLCAPS}_{number} ("BALI_00001.jpg", as File Renamer writes): never pre-selected, only removed when ticked. */
