@@ -3,7 +3,7 @@
     "name": "FileToolkit",
     "slug": "filetoolkit",
     "scheme": "filetoolkit",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -34,7 +34,7 @@
         "android.permission.RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 1
+      "versionCode": 2
     },
     "plugins": [
       "expo-router",
