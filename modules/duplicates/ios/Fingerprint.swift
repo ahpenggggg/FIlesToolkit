@@ -154,10 +154,10 @@ struct ScanItem {
 }
 
 /// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
-/// Numbered names ("bali_001.jpg", and the File Renamer's "Bali_00001.jpg", even "IMG_00862.jpg") rank above everything.
+/// Names exactly {name}_{number} ("bali_001.jpg", "Bali_00001.jpg", "IMG_00862.jpg") rank above everything.
 /// Keep in step with SortedNames.kt (Android).
 enum SortedNames {
-  /// 3 = a numbered name ({name}_{num}), 2 = another name a person gave.
+  /// 3 = a numbered name ({name}_{number}), 2 = another name a person gave.
   static let renamed = 3
   static let named = 2
 
@@ -169,24 +169,15 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
-  /// Exactly {name}_{num}, as the File Renamer writes: a name of letters only (no spaces, symbols or more
-  /// underscores, so IMG_FB_123 and my_bali_001 don't count), one underscore, up to 6 digits (Bali_00001, bali_001).
-  /// Longer runs are timestamps. 5–6 digits is the renamer's own padding, so any name counts, even IMG_00862
-  /// (cameras write IMG_1234 or dates). A shorter number rules out camera and app words (IMG_1234, SAM_0001,
-  /// Screenshot_123 don't count).
-  private static let numberedName = try! NSRegularExpression(pattern: "^(\\p{L}+)_(\\d{1,6})$")
+  /// Exactly {name}_{number}, as the File Renamer writes: letters, one underscore, digits (Bali_00001, IMG_00862,
+  /// bali_001). Nothing else counts: no spaces, symbols or more underscores (IMG_FB_123, my_bali_001, fbgrp~28).
+  private static let numberedName = try! NSRegularExpression(pattern: "^\\p{L}+_\\d+$")
 
   /// 3 = a numbered name, 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
   static func rank(_ fileName: String) -> Int {
     let base = (fileName as NSString).deletingPathExtension
     let range = NSRange(base.startIndex..., in: base)
-    if let m = numberedName.firstMatch(in: base, range: range),
-      let r = Range(m.range(at: 1), in: base), let d = Range(m.range(at: 2), in: base)
-    {
-      let name = String(base[r])
-      let nameRange = NSRange(name.startIndex..., in: name)
-      if base[d].count >= 5 || auto.firstMatch(in: name, range: nameRange) == nil { return renamed }
-    }
+    if numberedName.firstMatch(in: base, range: range) != nil { return renamed }
     if !base.contains(where: { $0.isLetter }) || auto.firstMatch(in: base, range: range) != nil { return 0 }
     return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : named
   }

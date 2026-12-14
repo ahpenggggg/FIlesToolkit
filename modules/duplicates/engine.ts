@@ -8,7 +8,7 @@ export interface DupMember extends MediaAsset {
   similarity: number;
   /** The file name looks given by the user ("bali_001.jpg"), not by a camera or app ("IMG_1234.jpg"). */
   sortedName: boolean;
-  /** Exactly {name}_{num}, letters then digits ("bali_001.jpg", File Renamer's "Bali_00001.jpg"): never pre-selected, only removed when ticked. */
+  /** Exactly {name}_{number}, letters then digits ("bali_001.jpg", File Renamer's "Bali_00001.jpg"): never pre-selected, only removed when ticked. */
   renamed: boolean;
 }
 
