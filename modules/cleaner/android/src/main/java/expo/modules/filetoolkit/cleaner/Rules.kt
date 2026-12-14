@@ -83,6 +83,9 @@ object Rules {
     )
 
     /** Apps' own folders: only their leftovers (ORPHAN_APP) are ever touched in here. */
+    /** Huawei's Trash backup ("..trashed-<expiry>-name.hwbk"): HarmonyOS won't delete it, but will rename it. */
+    fun isHuaweiTrash(name: String) = name.endsWith(".hwbk") && EXPIRING.matches(name)
+
     fun isAppArea(rel: String) = rel == "Android" || rel.startsWith("Android/")
 
     /** Inside a hidden folder ("…/.cache/…"), where only MediaStore's expired files are touched. */

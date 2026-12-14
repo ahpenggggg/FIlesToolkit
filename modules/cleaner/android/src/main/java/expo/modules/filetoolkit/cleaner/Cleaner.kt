@@ -122,8 +122,9 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
             check()
             val root = roots.firstOrNull { file.path.startsWith("$it/") }
             if (root != null && !Rules.isLink(file) && stillQualifies(file, file.path.substring(root.length + 1), kind)) {
+                stranded = false
                 freed += remove(file)
-                if (file.exists()) failed++ else cleaned += file.path
+                if (file.exists() || stranded) failed++ else cleaned += file.path
             } else {
                 failed++
             }
@@ -155,7 +156,29 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
             }
         }
         val size = if (file.isFile) file.length() else 0L
-        if (file.delete()) freed += size
+        if (delete(file)) freed += size
         return freed
+    }
+
+    /** Set when a renamed Huawei backup could be neither deleted nor given its name back. */
+    private var stranded = false
+
+    /**
+     * Deletes one file or empty folder. HarmonyOS refuses to delete its Trash backups ("..trashed-…-name.jpg.hwbk")
+     * but lets them be renamed, and once the .hwbk ending is gone they delete like any file. If that delete
+     * still fails, the file gets its own name back.
+     */
+    private fun delete(file: File): Boolean {
+        if (file.delete()) return true
+        if (!file.isFile || !Rules.isHuaweiTrash(file.name)) return false
+        val dir = file.parentFile ?: return false
+        val base = file.name.removeSuffix(".hwbk")
+        var plain = File(dir, base)
+        var n = 1
+        while (plain.exists()) plain = File(dir, "$base.${n++}")
+        if (!file.renameTo(plain)) return false
+        if (plain.delete()) return true
+        if (!plain.renameTo(file)) stranded = true
+        return false
     }
 }
