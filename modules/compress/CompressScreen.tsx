@@ -175,11 +175,17 @@ export default function CompressScreen() {
       return;
     }
     try {
-      const ok = await MediaLibrary.trash(done.map(([id]) => id));
-      if (ok) {
-        await Compressor.finalizeNames(done.map(([, s]) => ({ id: s.newId, name: s.finalName }))).catch(() => {});
-        const saved = done.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
-        Alert.alert('Done', `${done.length} replaced · ${bytes(saved)} saved · originals in ${trashName()}`);
+      const moved = new Set(await MediaLibrary.trash(done.map(([id]) => id)));
+      const replaced = done.filter(([id]) => moved.has(id));
+      if (replaced.length > 0) {
+        await Compressor.finalizeNames(replaced.map(([, s]) => ({ id: s.newId, name: s.finalName }))).catch(() => {});
+        const saved = replaced.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
+        const kept = done.length - replaced.length;
+        Alert.alert(
+          'Done',
+          `${replaced.length} replaced · ${bytes(saved)} saved · originals in ${trashName()}` +
+            (kept > 0 ? `\n${plural(kept, 'original')} kept (cancelled); both versions are in your gallery.` : ''),
+        );
       } else {
         Alert.alert('Originals kept', 'Both versions are now in your gallery.');
       }

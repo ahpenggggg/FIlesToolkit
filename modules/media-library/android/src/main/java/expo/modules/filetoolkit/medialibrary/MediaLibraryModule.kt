@@ -24,6 +24,11 @@ class RenameRequest : Record {
 
 private class Rename(val id: String, val uri: Uri, val name: String)
 
+/** A move to Trash in progress: [batches] still to confirm (the first is showing), [moved] ids already in Trash. */
+private class PendingTrash(val promise: Promise, val batches: ArrayDeque<List<Pair<String, Uri>>>) {
+    val moved = ArrayList<String>()
+}
+
 /** A rename waiting for the system's write confirmation: [left] still to do, [done] already renamed. */
 private class PendingRename(val promise: Promise, val left: List<Rename>, val done: List<Map<String, String>>)
 
@@ -31,7 +36,7 @@ private class PendingRename(val promise: Promise, val left: List<Rename>, val do
 class MediaLibraryModule : Module() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var pendingTrash: Promise? = null
+    private var pendingTrash: PendingTrash? = null
     private var pendingRename: PendingRename? = null
 
     private val ctx: Context get() = appContext.reactContext ?: error("React context not available")
@@ -59,32 +64,17 @@ class MediaLibraryModule : Module() {
             }
         }
 
+        // Moves items to the system Trash. Android takes at most TRASH_BATCH items per request (targetSdk 36+),
+        // so bigger selections are confirmed batch by batch. Resolves the ids moved; stops at the first cancel.
         AsyncFunction("trash") { ids: List<String>, promise: Promise ->
-            val uris = ids.mapNotNull { MediaRegistry.uriOf(it) }
-            if (uris.isEmpty()) {
-                promise.resolve(false)
+            val items = ids.mapNotNull { id -> MediaRegistry.uriOf(id)?.let { id to it } }
+            if (items.isEmpty()) {
+                promise.resolve(emptyList<String>())
                 return@AsyncFunction
             }
-            val activity = appContext.currentActivity
-            if (activity == null) {
-                promise.reject("E_NO_ACTIVITY", "No activity to show the confirmation", null)
-                return@AsyncFunction
-            }
-            val sender = try {
-                MediaStore.createTrashRequest(ctx.contentResolver, uris, true).intentSender
-            } catch (e: Exception) {
-                promise.reject("E_TRASH", e.message, e)
-                return@AsyncFunction
-            }
-            pendingTrash = promise
-            activity.runOnUiThread {
-                try {
-                    activity.startIntentSenderForResult(sender, TRASH_REQUEST, null, 0, 0, 0)
-                } catch (e: Exception) {
-                    pendingTrash = null
-                    promise.reject("E_TRASH", e.message, e)
-                }
-            }
+            pendingTrash?.promise?.reject("E_TRASH", "Another move to Trash took its place", null)
+            pendingTrash = PendingTrash(promise, ArrayDeque(items.chunked(TRASH_BATCH)))
+            nextTrashBatch()
         }
 
         // Renames items (file name only; same folder). Items the app may not change directly are renamed after
@@ -118,8 +108,15 @@ class MediaLibraryModule : Module() {
 
         OnActivityResult { _, payload ->
             if (payload.requestCode == TRASH_REQUEST) {
-                pendingTrash?.resolve(payload.resultCode == Activity.RESULT_OK)
-                pendingTrash = null
+                val p = pendingTrash ?: return@OnActivityResult
+                val batch = p.batches.removeFirst()
+                if (payload.resultCode == Activity.RESULT_OK) {
+                    p.moved += batch.map { it.first }
+                    nextTrashBatch()
+                } else {
+                    pendingTrash = null
+                    p.promise.resolve(p.moved.toList())
+                }
             }
             if (payload.requestCode == RENAME_REQUEST) {
                 val p = pendingRename ?: return@OnActivityResult
@@ -133,6 +130,35 @@ class MediaLibraryModule : Module() {
         }
 
         OnDestroy { scope.cancel() }
+    }
+
+    /** Shows the system confirmation for the next batch, or resolves with everything moved once none are left. */
+    private fun nextTrashBatch() {
+        val p = pendingTrash ?: return
+        val batch = p.batches.firstOrNull()
+        if (batch == null) {
+            pendingTrash = null
+            p.promise.resolve(p.moved.toList())
+            return
+        }
+        fun fail(e: Exception?) {
+            pendingTrash = null
+            // Keep what was already moved; report an error only if nothing was.
+            if (p.moved.isNotEmpty()) p.promise.resolve(p.moved.toList()) else p.promise.reject("E_TRASH", e?.message ?: "No activity to show the confirmation", e)
+        }
+        val activity = appContext.currentActivity ?: return fail(null)
+        val sender = try {
+            MediaStore.createTrashRequest(ctx.contentResolver, batch.map { it.second }, true).intentSender
+        } catch (e: Exception) {
+            return fail(e)
+        }
+        activity.runOnUiThread {
+            try {
+                activity.startIntentSenderForResult(sender, TRASH_REQUEST, null, 0, 0, 0)
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
     }
 
     /** Renames what the app may change; the rest fail quietly (no write access yet) and are left out. */
@@ -154,5 +180,7 @@ class MediaLibraryModule : Module() {
     companion object {
         private const val TRASH_REQUEST = 47_201
         private const val RENAME_REQUEST = 47_202
+        /** Most items Android takes in one trash request (targetSdk 36+). */
+        private const val TRASH_BATCH = 2000
     }
 }

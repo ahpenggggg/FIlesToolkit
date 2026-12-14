@@ -39,8 +39,12 @@ declare class FTMediaLibraryModule extends NativeModule {
   /** iOS only (Android permissions are requested in TS). */
   requestPermission(): Promise<'granted' | 'limited' | 'denied'>;
   listFolders(): Promise<Folder[]>;
-  /** Moves to Trash (Android) / Recently Deleted (iOS) after the system confirmation. Resolves true if confirmed. */
-  trash(ids: string[]): Promise<boolean>;
+  /**
+   * Moves to Trash (Android) / Recently Deleted (iOS) after the system confirmation. Resolves the ids moved.
+   * Android confirms at most 2000 items at a time, so a bigger selection shows one confirmation per batch;
+   * cancelling one stops there and resolves what was already moved.
+   */
+  trash(ids: string[]): Promise<string[]>;
   /**
    * Android: renames items (same folder), asking for write access when needed. Resolves the items renamed,
    * with the name each ended up with. iOS: Photos keeps original names, so always resolves [].
