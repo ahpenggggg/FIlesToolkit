@@ -150,16 +150,15 @@ struct ScanItem {
   let date: Double       // ms
   let durationMs: Double
   let nameRank: Int       // SortedNames.rank of the file name
-  let nameCapitals: Int   // SortedNames.capitals of the file name
   let info: [String: Any] // JS-facing asset map
 }
 
 /// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
-/// Names exactly {name}_{number} ("isabe_123.jpg", "Bali_00001.jpg", "IMG_00862.jpg") rank above everything and are
-/// protected: never pre-selected. Among them an ordinary word beats a camera or app word (isabe_123 over vid_123).
+/// Names exactly {ALLCAPS}_{number} ("ISABE_123.jpg", "BALI_00001.jpg", "IMG_00862.jpg") rank above everything and are
+/// protected: never pre-selected. Among them an ordinary word beats a camera or app word (ISABE_123 over VID_123).
 /// Keep in step with SortedNames.kt (Android).
 enum SortedNames {
-  /// Ranks at or above this are {name}_{number}: protected.
+  /// Ranks at or above this are {ALLCAPS}_{number}: protected.
   static let protected = 3
   /// Ranks at or above this are names a person gave.
   static let named = 2
@@ -172,12 +171,13 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
-  /// Exactly {name}_{number}, as the File Renamer writes: letters, one underscore, digits (Bali_00001, IMG_00862,
-  /// bali_001). Nothing else counts: no spaces, symbols or more underscores (IMG_FB_123, my_bali_001, fbgrp~28).
-  private static let numberedName = try! NSRegularExpression(pattern: "^\\p{L}+_\\d+$")
+  /// Exactly {ALLCAPS}_{number}, as the File Renamer writes: capital letters, one underscore, digits (BALI_00001,
+  /// IMG_00862). Nothing else counts: no lower case (bali_001, Bali_00001), spaces, symbols or more underscores
+  /// (IMG_FB_123, FBGRP~28).
+  private static let numberedName = try! NSRegularExpression(pattern: "^\\p{Lu}+_\\d+$")
 
-  /// 4 = {name}_{number} with an ordinary word (isabe_123), 3 = {name}_{number} with a camera or app word (vid_123,
-  /// IMG_00862), 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
+  /// 4 = {ALLCAPS}_{number} with an ordinary word (ISABE_123), 3 = {ALLCAPS}_{number} with a camera or app word
+  /// (VID_123, IMG_00862), 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
   static func rank(_ fileName: String) -> Int {
     let base = (fileName as NSString).deletingPathExtension
     let range = NSRange(base.startIndex..., in: base)
@@ -185,11 +185,6 @@ enum SortedNames {
     if numberedName.firstMatch(in: base, range: range) != nil { return cameraWord ? protected : protected + 1 }
     if !base.contains(where: { $0.isLetter }) || cameraWord { return 0 }
     return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : named
-  }
-
-  /// Tie-break between protected names of the same rank: more capitals first (RECEIVED_123 over received_123).
-  static func capitals(_ fileName: String) -> Int {
-    rank(fileName) >= protected ? (fileName as NSString).deletingPathExtension.filter { $0.isUppercase }.count : 0
   }
 }
 
@@ -212,7 +207,6 @@ enum DuplicateFinder {
 
   private static func better(_ a: ScanItem, _ b: ScanItem) -> Bool {
     if a.nameRank != b.nameRank { return a.nameRank > b.nameRank }
-    if a.nameCapitals != b.nameCapitals { return a.nameCapitals > b.nameCapitals }
     let pa = Int64(a.width) * Int64(a.height), pb = Int64(b.width) * Int64(b.height)
     if pa != pb { return pa > pb }
     if a.size != b.size { return a.size > b.size }

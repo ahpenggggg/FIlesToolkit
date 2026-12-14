@@ -68,7 +68,6 @@ public class FTDuplicatesModule: Module {
         id: a.localIdentifier, isVideo: a.mediaType == .video, width: a.pixelWidth, height: a.pixelHeight,
         size: MediaLibrary.fileSize(res), date: (a.creationDate?.timeIntervalSince1970 ?? 0) * 1000, durationMs: a.duration * 1000,
         nameRank: SortedNames.rank(res?.originalFilename ?? ""),
-        nameCapitals: SortedNames.capitals(res?.originalFilename ?? ""),
         info: MediaLibrary.assetMap(a, folder: folder, res: res)
       )
       lock.lock()

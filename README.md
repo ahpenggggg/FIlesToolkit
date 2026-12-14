@@ -4,11 +4,11 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 
 | Tool | What it does |
 |---|---|
-| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{name}_{number}` as File Renamer writes them: letters, one underscore, digits (`bali_001.jpg`, `Bali_00001.jpg`, `IMG_00862.jpg`; not `IMG_FB_123.jpg`, `fbgrp~28.jpg` or `my_bali_001.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`isabe_123` over `vid_123`), then the one with more capitals (`RECEIVED_123` over `received_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
+| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: capital letters, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
 | **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) using x264, in the background with a progress notification. |
 | **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
-| **File names** | Groups files with look-alike names so each group can be renamed in one go: `Name_00001.jpg`, `Name_00002.mp4`, … The name always starts with a capital, whatever is typed (`bali` → `Bali`). |
+| **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
 | **Archives** (Android) | Creates ZIPs from files and folders, with an AES-256 password and/or split into parts; extracts ZIP (incl. split and password), RAR 4/5 (incl. password and multi-part) and 7Z. |
 
 ## Screenshots
@@ -183,8 +183,8 @@ Zero-count segments are left out (`0V20P` becomes `20P`, `22V0P` becomes `22V`),
 3. Type a name for each group you want to rename, or tap the **Use …** suggestion. Tap a file to leave it out. Tap a group's header to close it (only its name field stays) and again to open it; a search shows matches in closed groups too.
    - The **search box** above the list keeps only the files whose name contains what you type (`11 of 3000`), showing every match, and jumps to the first one.
    - Big folders stay quick: the list is virtualized, the fast scroller on the right jumps between groups, and **Back to top** appears once you're a few screens down.
-4. Tap **Rename files** and confirm. Files become `Name_00001.jpg`, `Name_00002.mp4` and so on, numbered in the order shown. A group of one file gets the bare name.
-   Numbers have 5 digits so names sort correctly in any file manager; a sequence that goes past 99999 gets 6 digits for every file (`Name_000001` … `Name_100000`).
+4. Tap **Rename files** and confirm. Files become `NAME_00001.jpg`, `NAME_00002.mp4` and so on (the name is always in capitals), numbered in the order shown. A group of one file gets the bare name.
+   Numbers have 5 digits so names sort correctly in any file manager; a sequence that goes past 99999 gets 6 digits for every file (`NAME_000001` … `NAME_100000`).
 
 Extensions are never changed (compound ones such as `.tar.gz` are kept whole). Groups given the same name are numbered as one sequence, and numbers already taken by other files in the folder are skipped. Unnamed groups are left as they are.
 

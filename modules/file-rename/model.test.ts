@@ -1,14 +1,14 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COLLAPSED_FILE_ROWS, capitalized, cleanGroupName, groupRows, type FileGroup, type FileScan } from './model.ts';
+import { COLLAPSED_FILE_ROWS, allCaps, cleanGroupName, groupRows, type FileGroup, type FileScan } from './model.ts';
 
-test('group names are capitalised whatever was typed', () => {
-  assert.equal(capitalized('bali'), 'Bali');
-  assert.equal(capitalized('NYC'), 'NYC');
-  assert.equal(capitalized('éte'), 'Éte');
-  assert.equal(capitalized(''), '');
-  assert.equal(cleanGroupName('  bali trip. '), 'Bali trip');
+test('group names are in capitals whatever was typed', () => {
+  assert.equal(allCaps('bali'), 'BALI');
+  assert.equal(allCaps('Isabe'), 'ISABE');
+  assert.equal(allCaps('été'), 'ÉTÉ');
+  assert.equal(allCaps(''), '');
+  assert.equal(cleanGroupName('  bali trip. '), 'BALI TRIP');
 });
 
 const scan: FileScan = {

@@ -43,7 +43,7 @@ test('gathering small groups moves groups under the size into Other files', () =
 });
 
 test('suggestion comes from the shortest stem', () => {
-  assert.equal(suggestionFor(['photo(1).jpg', 'photobooth2.jpg']), 'Photo');
+  assert.equal(suggestionFor(['photo(1).jpg', 'photobooth2.jpg']), 'PHOTO');
   assert.equal(suggestionFor(['2024.jpg']), '');
 });
 

@@ -29,7 +29,7 @@ import { FolderAccess, cleanNameInput, useFolderTool } from '../folder-access';
 import {
   SMALL_GROUP_SIZE,
   buildScan,
-  capitalized,
+  allCaps,
   computeTargets,
   groupRows,
   regroup,
@@ -158,7 +158,7 @@ export default function FileRenameScreen() {
     <View style={styles.header}>
       <Hero
         title="Tidy up files with look-alike names."
-        body="Similar names such as file1, file(2) and fileee12 are grouped. Name a group and its files become Name_00001, Name_00002 and so on."
+        body="Similar names such as file1, file(2) and fileee12 are grouped. Name a group and its files become NAME_00001, NAME_00002 and so on (names are always in capitals)."
       />
 
       {tool.card}
@@ -343,11 +343,11 @@ const GroupHead = memo(function GroupHead({
       ) : null}
       <TextField
         value={name}
-        onChangeText={(t) => onName(index, capitalized(cleanNameInput(t)))}
+        onChangeText={(t) => onName(index, allCaps(cleanNameInput(t)))}
         placeholder={placeholder}
         maxLength={60}
         monospace
-        autoCapitalize="none"
+        autoCapitalize="characters"
         autoCorrect={false}
         spellCheck={false}
         returnKeyType="done"
