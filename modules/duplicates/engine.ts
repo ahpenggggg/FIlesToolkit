@@ -8,11 +8,13 @@ export interface DupMember extends MediaAsset {
   similarity: number;
   /** The file name looks given by the user ("bali_001.jpg"), not by a camera or app ("IMG_1234.jpg"). */
   sortedName: boolean;
+  /** The name is one the File Renamer wrote ("Bali_00001.jpg"): never pre-selected, only removed when the user ticks it. */
+  renamed: boolean;
 }
 
 export interface DupGroup {
   id: string;
-  /** members[0] is the best copy (kept by default): a sorted name first, then quality. */
+  /** members[0] is the best copy (kept by default): a File Renamer name first, then another sorted name, then quality. */
   members: DupMember[];
 }
 

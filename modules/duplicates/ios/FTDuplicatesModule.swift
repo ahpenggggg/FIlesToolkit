@@ -89,7 +89,8 @@ public class FTDuplicatesModule: Module {
         "members": g.members.map { m -> [String: Any] in
           var info = m.item.info
           info["similarity"] = m.similarity
-          info["sortedName"] = m.item.nameRank == 2
+          info["sortedName"] = m.item.nameRank >= SortedNames.named
+          info["renamed"] = m.item.nameRank == SortedNames.renamed
           return info
         },
       ]

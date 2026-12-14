@@ -154,8 +154,13 @@ struct ScanItem {
 }
 
 /// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
+/// Names the File Renamer wrote ("Bali_00001.jpg", even "Photo_00001.jpg") rank above everything.
 /// Keep in step with SortedNames.kt (Android).
 enum SortedNames {
+  /// 3 = a name the File Renamer wrote, 2 = another name a person gave.
+  static let renamed = 3
+  static let named = 2
+
   private static let auto = try! NSRegularExpression(
     pattern: "^(?:(?:img|vid|pxl|dsc[nf]?|dcim|mvimg|pano|burst|photo|image|video|mov|gopr|gp|dji|sam|wp|p|cimg|imag"
       + "|screenshot|screen ?recording|screenrecorder|record|snapchat|fb_img|received|signal|whatsapp|telegram"
@@ -164,13 +169,26 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
+  /// The File Renamer's Base_00001 (zero-padded to 5 digits, 6 past 99999). Longer runs are timestamps
+  /// (FB_IMG_1700000000000), and a base holding a date (VID_20240101_123456) or a bare camera code is a camera's.
+  private static let renamerName = try! NSRegularExpression(pattern: "^(.*\\p{L}.*)_\\d{5,6}$")
+  private static let dateRun = try! NSRegularExpression(pattern: "\\d{6}")
+  private static let cameraCodes: Set<String> = ["img", "vid", "dsc", "dscn", "dscf", "pxl", "mvimg", "cimg", "imag", "gopr", "dji"]
 
-  /// 2 = a name a person gave, 1 = such a name with a copy suffix ("bali_001 (1)"), 0 = a camera or app name.
+  /// 3 = a File Renamer name, 2 = a name a person gave, 1 = such a name with a copy suffix ("bali_001 (1)"), 0 = a camera or app name.
   static func rank(_ fileName: String) -> Int {
     let base = (fileName as NSString).deletingPathExtension
     let range = NSRange(base.startIndex..., in: base)
+    if let m = renamerName.firstMatch(in: base, range: range), let r = Range(m.range(at: 1), in: base) {
+      let name = String(base[r])
+      if dateRun.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) == nil,
+        !cameraCodes.contains(name.lowercased())
+      {
+        return renamed
+      }
+    }
     if !base.contains(where: { $0.isLetter }) || auto.firstMatch(in: base, range: range) != nil { return 0 }
-    return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : 2
+    return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : named
   }
 }
 
