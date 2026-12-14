@@ -24,6 +24,8 @@ test('everything up to 50 MB is selected; bigger items are not', () => {
 test('MediaStore prefixes are dropped from names', () => {
   assert.equal(displayName(item({ name: '.trashed-1700000000-IMG_1.jpg', kind: 'expiredTrash' })), 'IMG_1.jpg');
   assert.equal(displayName(item({ name: '.trashed-1999999999-IMG_2.jpg', kind: 'trash' })), 'IMG_2.jpg');
+  assert.equal(displayName(item({ name: '..trashed-1798905126-IMG_00014.jpg.hwbk', kind: 'trash' })), 'IMG_00014.jpg');
+  assert.equal(displayName(item({ name: '..trashed-1799773995-self (3).jpg.hwbk', kind: 'trash' })), 'self (3).jpg');
   assert.equal(displayName(item({ name: '.pending-1700000000-VID.mp4', kind: 'expiredPending' })), 'VID.mp4');
   assert.equal(displayName(item({ name: 'report.tmp' })), 'report.tmp');
 });

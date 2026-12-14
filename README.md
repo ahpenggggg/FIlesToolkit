@@ -152,6 +152,7 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 | Leftovers of removed apps | `Android/media/<package>` folders of apps that are no longer installed (apps removed with "keep data" count as installed) |
 | Expired Trash | `.trashed-<expiry>-name` files whose 30 days in Trash ran out but that the system never removed |
 | Trash (off by default) | `.trashed-<expiry>-name` files still within their 30 days, which could otherwise be restored; cleaning deletes them now |
+| | Both Trash kinds include Huawei's own form, `..trashed-<expiry>-name.hwbk` (EMUI / HarmonyOS) |
 | Unfinished saves | `.pending-<expiry>-name` files an app never finished, past their expiry |
 | Temporary files | `.tmp`, `.temp`, `.crdownload`, `.part`, `.partial`, and unfinished torrents (`.!qB`, `.!ut`, `.bc!`, `.aria2`), untouched for 24 hours |
 | Installer files (APKs) | `.apk`, `.apks`, `.xapk`, `.apkm` files untouched for 10 minutes. Each row shows the app and version inside and whether it's **Installed** (same or newer version), **Newer than installed**, **Not installed**, or **Can't check** (split bundles, damaged files). Only **Installed** ones are selected for you, and APKs are never locked under the 50 MB check |

@@ -68,8 +68,11 @@ object Rules {
     /** Installer files: a plain APK, and the split-APK bundles of SAI, APKPure and APKMirror. */
     private val APK_EXTENSIONS = setOf("apk", "apks", "xapk", "apkm")
 
-    /** MediaStore's stand-ins: ".trashed-<expiry>-name" and ".pending-<expiry>-name", expiry in seconds. */
-    private val EXPIRING = Regex("""^\.(pending|trashed)-(\d+)-.+""")
+    /**
+     * MediaStore's stand-ins: ".trashed-<expiry>-name" and ".pending-<expiry>-name", expiry in seconds.
+     * Huawei (EMUI / HarmonyOS) writes its own: "..trashed-<expiry>-name.hwbk".
+     */
+    private val EXPIRING = Regex("""^\.\.?(pending|trashed)-(\d+)-.+""")
 
     private val PACKAGE = Regex("""^[A-Za-z]\w*(\.[A-Za-z]\w*)+$""")
 

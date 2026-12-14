@@ -117,9 +117,11 @@ export function apkLabel(item: CleanItem): string | null {
   return app ? `${app} · ${status}` : status;
 }
 
-/** The name people know: MediaStore's ".trashed-1700000000-IMG_1.jpg" is IMG_1.jpg. */
+/** The name people know: MediaStore's ".trashed-1700000000-IMG_1.jpg" (Huawei: "..trashed-…-IMG_1.jpg.hwbk") is IMG_1.jpg. */
 export function displayName(item: CleanItem): string {
-  return item.name.replace(/^\.(pending|trashed)-\d+-/, '');
+  const match = /^\.\.?(pending|trashed)-\d+-(.+)$/.exec(item.name);
+  if (!match) return item.name;
+  return item.name.startsWith('..') ? match[2].replace(/\.hwbk$/, '') : match[2];
 }
 
 /** One row of the results list: a section header or an item. */
