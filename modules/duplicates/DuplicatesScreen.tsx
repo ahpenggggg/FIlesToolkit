@@ -259,7 +259,7 @@ export default function DuplicatesScreen() {
         </View>
         <Txt v="caption" color={c.muted}>
           {Platform.OS === 'android'
-            ? 'Photos are compared the way Czkawka does (80% lets up to 15 of 256 brightness bits differ), and must also have the same shape and colours: resized, re-saved or re-shared copies match; 60–70% also catches burst shots, so review before deleting. Videos with sound are matched by their sound (copies, re-encodes, trims and clips of 10 s or more); silent or shorter ones by their frames.'
+            ? 'Photos: Czkawka\'s hash shortlists, then shape, colours and a finer structure hash must agree (black bars ignored). 80%+ ≈ resized, re-saved or re-shared copies; 60–70% also catches burst shots, so review before deleting. Videos with sound are matched by their sound (copies, re-encodes, trims and clips of 10 s or more); silent or shorter ones by their frames.'
             : 'Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical shots. 60–70% catches burst shots — review before deleting.'}
         </Txt>
       </Card>

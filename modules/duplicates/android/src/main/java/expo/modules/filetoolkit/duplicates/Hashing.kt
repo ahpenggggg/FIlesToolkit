@@ -22,7 +22,14 @@ object Hasher {
         val bmp = context.contentResolver.loadThumbnail(item.uri, Size(256, 256), null)
         try {
             val (px, w, h) = pixels(bmp)
-            return Signature(video = false, hash = MeanHash.of(px, w, h), colours = MeanHash.colours(px, w, h))
+            val p = MeanHash.trim(MeanHash.Pixels(px, w, h))
+            return Signature(
+                video = false,
+                hash = MeanHash.of(p.px, p.w, p.h),
+                colours = MeanHash.colours(p.px, p.w, p.h),
+                aspect = p.aspect,
+                dct = DctHash.of(p),
+            )
         } finally {
             bmp.recycle()
         }
@@ -59,7 +66,8 @@ object Hasher {
 
     private fun hashOf(source: Bitmap): LongArray? {
         val (px, w, h) = pixels(source)
-        return MeanHash.of(px, w, h)
+        val p = MeanHash.trim(MeanHash.Pixels(px, w, h))
+        return MeanHash.of(p.px, p.w, p.h)
     }
 
     private fun pixels(source: Bitmap): Triple<IntArray, Int, Int> {

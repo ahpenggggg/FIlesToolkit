@@ -72,7 +72,7 @@ object DuplicateFinder {
         val seen = usable.filter { it.first.isVideo && !it.second.hasAudio }
         val total = usable.size
         val tol = tolerance(threshold)
-        val alike = photoGroups(photos, tol) { onProgress(it, total) } +
+        val alike = photoGroups(photos, tol, threshold) { onProgress(it, total) } +
             audioGroups(heard, max(AUDIO_COVERAGE, threshold)) { onProgress(photos.size + it, total) } +
             frameGroups(seen, tol) { onProgress(photos.size + heard.size + it, total) }
         onProgress(total, total)
@@ -104,16 +104,20 @@ object DuplicateFinder {
     private const val SHAPE_GAP = 0.12         // aspect ratios (long side / short side) at most 12% apart
     private const val COLOUR_FLOOR = 0.60       // 8×8 colour grids at least this alike
     private const val TURNED_COLOUR_FLOOR = 0.80 // … and more so for a turned / mirrored match (a real one is identical)
+    private const val DCT_BITS_AT_ZERO = 160.0  // DctHash bits allowed: (1 − threshold) × 160, so 32 at 80%
 
     /**
-     * Photos: Mean hashes at most [tol] bits apart, as they are or turned / mirrored, of the same shape and colours;
+     * Photos: Mean hashes at most [tol] bits apart, as they are or turned / mirrored, of the same shape and colours,
+     * confirmed by the finer [DctHash] in the same orientation;
      * grouped by [Grouping] (Czkawka's closest parent).
      */
-    private fun photoGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, progress: (Int) -> Unit): List<DupGroup> {
+    private fun photoGroups(list: List<Pair<MediaItem, Signature>>, tol: Int, threshold: Double, progress: (Int) -> Unit): List<DupGroup> {
         val n = list.size
         if (n < 2) return emptyList()
         val hashes = list.map { it.second.hash!! }
         val colours = list.map { it.second.colours!! }
+        val dct = list.map { it.second.dct!! }
+        val dctTol = floor((1.0 - threshold) * DCT_BITS_AT_ZERO + 1e-9).toInt()
         val turned = hashes.map { Bits.orientations(it) }
         val ones = IntArray(n) { Bits.ones(hashes[it]) }
 
@@ -121,13 +125,15 @@ object DuplicateFinder {
         fun distance(i: Int, j: Int): Int {
             // Turning / mirroring only moves bits, so the count of 1s can't change: a gap > tol rules a pair out cheaply.
             if (abs(ones[i] - ones[j]) > tol) return Int.MAX_VALUE
-            if (!shapesMatch(list[i].first, list[j].first)) return Int.MAX_VALUE
+            if (!shapesMatch(list[i], list[j])) return Int.MAX_VALUE
             var best = Int.MAX_VALUE
             for (k in 0 until 8) {
                 val d = Bits.distance(hashes[i], turned[j][k])
                 if (d > tol || d >= best) continue
                 val floor = if (k == 0) COLOUR_FLOOR else TURNED_COLOUR_FLOOR
-                if (MeanHash.colourSimilarity(colours[i], colours[j], k) >= floor) best = d
+                if (MeanHash.colourSimilarity(colours[i], colours[j], k) < floor) continue
+                if (Bits.distance(dct[i][0], dct[j][k]) > dctTol) continue
+                best = d
             }
             return best
         }
@@ -159,13 +165,18 @@ object DuplicateFinder {
         }
     }
 
-    /** Same aspect ratio (±12%), whichever way up. Different shapes = different picture or a heavy crop. */
-    private fun shapesMatch(a: MediaItem, b: MediaItem): Boolean {
-        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return true
-        val ra = max(a.width, a.height).toDouble() / min(a.width, a.height)
-        val rb = max(b.width, b.height).toDouble() / min(b.width, b.height)
+    /**
+     * Same aspect ratio (±12%), whichever way up, of the pictures without their borders (so a photo and a screenshot
+     * of it with bars still match). Different shapes = different picture or a heavy crop.
+     */
+    private fun shapesMatch(a: Pair<MediaItem, Signature>, b: Pair<MediaItem, Signature>): Boolean {
+        val ra = a.second.aspect.toDouble().takeIf { it > 0 } ?: ratio(a.first) ?: return true
+        val rb = b.second.aspect.toDouble().takeIf { it > 0 } ?: ratio(b.first) ?: return true
         return abs(ra - rb) / max(ra, rb) <= SHAPE_GAP
     }
+
+    private fun ratio(m: MediaItem): Double? =
+        if (m.width <= 0 || m.height <= 0) null else max(m.width, m.height).toDouble() / min(m.width, m.height)
 
     /**
      * Videos by sound (Czkawka's compare_audio_fingerprints): best copy first, each takes every not-yet-grouped video

@@ -1,6 +1,7 @@
 package expo.modules.filetoolkit.duplicates
 
 import android.content.Context
+import android.util.Log
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -72,6 +73,8 @@ class DuplicatesModule : Module() {
             }
             items.forEach(MediaRegistry::remember)
             val total = items.size
+            val t0 = System.currentTimeMillis()
+            val cached = items.count { cache.text(it) != null }
             val done = AtomicInteger(0)
             progress("Analyzing", 0, total)
             // Like Czkawka, use every core: photos are CPU-bound, videos mostly audio decoding (software codecs).
@@ -95,11 +98,18 @@ class DuplicatesModule : Module() {
                 contents.prune(keys)
             }
 
+            val t1 = System.currentTimeMillis()
+            Log.i(TAG, "fingerprints: ${items.size} items (${items.count { it.isVideo }} videos, $cached cached), " +
+                "${entries.size} hashed, ${entries.count { it.second.usable }} usable, ${entries.count { it.second.hasAudio }} with sound, ${t1 - t0} ms")
             progress("Finding exact copies", 0, 0)
             val exact = ExactCopies.find(ctx, items, contents) { d, t -> progress("Finding exact copies", d, t) }
 
             progress("Comparing", 0, entries.size)
+            val t2 = System.currentTimeMillis()
             val groups = DuplicateFinder.find(entries, exact, o.threshold) { d, t -> progress("Comparing", d, t) }
+            val t3 = System.currentTimeMillis()
+            Log.i(TAG, "exact copies: ${exact.size} sets, ${t2 - t1} ms; comparing: ${groups.size} groups " +
+                "(${groups.count { it.isVideo }} video), ${groups.sumOf { it.members.size }} items, ${t3 - t2} ms; total ${t3 - t0} ms")
             return groups.map { g ->
                 mapOf(
                     "id" to g.id.toString(),
@@ -117,6 +127,8 @@ class DuplicatesModule : Module() {
             }
         }
     }
+
+    private companion object { const val TAG = "FTDuplicates" }
 
     private var lastProgress = 0L
 

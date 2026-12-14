@@ -119,7 +119,7 @@ Feature modules declare their shared module as a native dependency: `implementat
 | | Android (Kotlin) | iOS (Swift) |
 |---|---|---|
 | Media library | MediaStore, real folder tree | PhotoKit, albums |
-| Fingerprints | photos: 256-bit Mean hash (Czkawka); videos: Chromaprint of the sound, frame hashes if silent; cached | 256-bit DCT pHash + 8×8 colour, cached |
+| Fingerprints | photos: 256-bit Mean hash (Czkawka) confirmed by DCT pHash, colour and shape; videos: Chromaprint of the sound, frame hashes if silent; cached | 256-bit DCT pHash + 8×8 colour, cached |
 | Grouping | Czkawka: closest parent; videos by shared sound | closest-pairs-first, complete linkage, 5% split gap |
 | Delete | system Trash dialog (30 days) | Recently Deleted (system dialog) |
 | Folder access | in-app folder tree, All files access | Files folder picker, saved bookmark |
@@ -130,7 +130,11 @@ Feature modules declare their shared module as a native dependency: `implementat
 Ported from [Czkawka](https://github.com/qarmin/czkawka) and its Android app Cedinia, with their default settings:
 
 - **Photos:** a 256-bit *Mean* hash (`image_hasher`, 16×16, Triangle filter): grayscale, shrink to 16×16, one bit per cell for "at least as bright as the average". Two photos match when few bits differ: the slider's 80% allows 15 of 256 (Cedinia's *Medium*), 95% allows 3. The 7 turned and mirrored versions of each hash are compared too. Groups form as in Czkawka: each photo joins the closest photo within reach, which becomes the group's parent.
-  Our own additions, because the Mean hash only sees which parts are brighter than the picture's own average (so a dark and a bright photo with the same light layout, or a photo and a coincidentally similar turned one, hash alike): the two photos must have the same shape (aspect ratios within 12%) and similar colours (8×8 colour grids at least 60% alike, 80% for a turned or mirrored match, seen the same way round).
+  Our own additions, because on real libraries the Mean hash alone groups unrelated pictures (it only sees which parts are brighter than the picture's own average, so a dark and a bright photo with the same light layout, a photo and a coincidentally similar turned one, or any two photos shown inside a screenshot with black bars hash alike). The Mean hash only shortlists; a pair is grouped only if also:
+  - **borders trimmed:** uniform letterbox / pillarbox bars are cut off before anything is hashed;
+  - **same shape:** aspect ratios of the trimmed pictures within 12%;
+  - **similar colours:** 8×8 colour grids at least 60% alike (80% for a turned or mirrored match), compared the same way round;
+  - **same structure:** a 256-bit DCT perceptual hash (64×64 grayscale, 16×16 lowest frequencies, median split) at most (1 − threshold) × 160 bits apart, 32 at 80%, in the same orientation. On sample libraries true copies differ by 0–26 bits, burst shots by 28–56 and unrelated pictures the Mean hash calls alike by 90+.
 - **Videos with sound:** the first audio track is decoded (MediaExtractor + MediaCodec, first 20 minutes), mixed to mono, resampled to 11025 Hz and turned into a Chromaprint fingerprint, ported from [rusty-chromaprint](https://github.com/darksv/rusty-chromaprint) (MIT). Two videos match when their sound lines up for at least 90% of the shorter one (Cedinia's *clip in longer* preset: stretches averaging under 4 of 32 differing bits, lengths at least 1:20 apart, sound of 10 s or more). This catches re-encoded, re-shared, trimmed and cut-down copies whatever their frames look like. The 90% is measured on the fingerprint, which skips Chromaprint's first ~2.6 s, so an identical 12 s clip scores 100%.
 - **Videos that are silent, have no sound or are shorter than 10 s:** Mean hashes of 5 frames, compared frame by frame, for videos of about the same length.
 

@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -16,6 +17,65 @@ import kotlin.math.roundToInt
 object MeanHash {
     const val SIDE = 16
     const val BITS = SIDE * SIDE
+
+    /** A picture's pixels: ARGB, [w]×[h]. */
+    class Pixels(val px: IntArray, val w: Int, val h: Int) {
+        /** Long side / short side. */
+        val aspect: Float get() = max(w, h).toFloat() / min(w, h)
+    }
+
+    /**
+     * The picture without uniform borders: letterbox / pillarbox bars (a photo shown inside a taller screenshot)
+     * would otherwise make every such picture look alike, since the bars are half of what's compared.
+     * A border line is one where ≥ 98% of pixels are within 16 (per channel) of the corner colour; at most 45% a side.
+     */
+    fun trim(p: Pixels): Pixels {
+        val (px, w, h) = Triple(p.px, p.w, p.h)
+        if (w < 8 || h < 8) return p
+        fun near(c: Int, ref: Int) = abs(((c shr 16) and 0xFF) - ((ref shr 16) and 0xFF)) <= 16 &&
+            abs(((c shr 8) and 0xFF) - ((ref shr 8) and 0xFF)) <= 16 && abs((c and 0xFF) - (ref and 0xFF)) <= 16
+        fun rowUniform(y: Int, ref: Int, x0: Int, x1: Int): Boolean {
+            var bad = 0
+            val allowed = (x1 - x0) / 50
+            for (x in x0 until x1) if (!near(px[y * w + x], ref) && ++bad > allowed) return false
+            return true
+        }
+        fun colUniform(x: Int, ref: Int, y0: Int, y1: Int): Boolean {
+            var bad = 0
+            val allowed = (y1 - y0) / 50
+            for (y in y0 until y1) if (!near(px[y * w + x], ref) && ++bad > allowed) return false
+            return true
+        }
+        var top = 0
+        var bottom = h
+        var left = 0
+        var right = w
+        val maxH = (h * 0.45).toInt()
+        val maxW = (w * 0.45).toInt()
+        val tl = px[0]
+        val br = px[w * h - 1]
+        while (top < maxH && rowUniform(top, tl, 0, w)) top++
+        while (h - bottom < maxH && rowUniform(bottom - 1, br, 0, w)) bottom--
+        while (left < maxW && colUniform(left, tl, top, bottom)) left++
+        while (w - right < maxW && colUniform(right - 1, br, top, bottom)) right--
+        // Trim only real bars (a few rows / columns); otherwise keep the picture as it is.
+        val nw = right - left
+        val nh = bottom - top
+        if ((nw == w && nh == h) || nw < 16 || nh < 16) return p
+        if (top + (h - bottom) < h / 40 && left + (w - right) < w / 40) return p
+        val out = IntArray(nw * nh)
+        for (y in 0 until nh) System.arraycopy(px, (top + y) * w + left, out, y * nw, nw)
+        return Pixels(out, nw, nh)
+    }
+
+    /** Grayscale (0–255) shrunk to [nw]×[nh] with the triangle filter. */
+    fun lumaResized(p: Pixels, nw: Int, nh: Int): FloatArray {
+        val luma = FloatArray(p.w * p.h) { i ->
+            val c = p.px[i]
+            ((2126 * ((c shr 16) and 0xFF) + 7152 * ((c shr 8) and 0xFF) + 722 * (c and 0xFF)) / 10000).toFloat()
+        }
+        return resize(luma, p.w, p.h, nw, nh)
+    }
 
     /** [px] ARGB pixels, [w]×[h]. null when the picture is flat (every cell on one side of the mean). */
     fun of(px: IntArray, w: Int, h: Int): LongArray? {
@@ -132,6 +192,63 @@ object Bits {
 }
 
 /**
+ * Second structure check (our own, from before the Czkawka port): a 256-bit DCT perceptual hash — 64×64 grayscale,
+ * the 16×16 lowest frequencies, one bit per coefficient for "above the median". Much finer than the Mean hash:
+ * on real libraries true copies differ in ≤ 24 bits, unrelated pictures the Mean hash calls alike in 90+.
+ * [of] returns the hash of all 8 orientations ([Orientation.source] order), derived from one DCT.
+ */
+object DctHash {
+    private const val N = 64
+    private const val K = 16
+    private val COS = Array(K) { u -> DoubleArray(N) { x -> kotlin.math.cos((2 * x + 1) * u * Math.PI / (2 * N)) } }
+
+    fun of(p: MeanHash.Pixels): Array<LongArray>? {
+        val small = MeanHash.lumaResized(p, N, N)
+        val mean = small.average()
+        var v = 0.0
+        for (x in small) v += (x - mean) * (x - mean)
+        if (kotlin.math.sqrt(v / small.size) < 6.0) return null // near-uniform: nothing to compare
+        val tmp = Array(K) { DoubleArray(N) }
+        for (u in 0 until K) for (y in 0 until N) {
+            var s = 0.0
+            val cu = COS[u]
+            for (x in 0 until N) s += cu[x] * small[y * N + x]
+            tmp[u][y] = s
+        }
+        val d = DoubleArray(K * K)
+        for (u in 0 until K) for (vv in 0 until K) {
+            var s = 0.0
+            val cv = COS[vv]
+            val tu = tmp[u]
+            for (y in 0 until N) s += cv[y] * tu[y]
+            d[vv * K + u] = s
+        }
+        return Array(8) { k -> bits(if (k == 0) d else turned(d, k)) }
+    }
+
+    /** The DCT of orientation [k]: a transpose swaps u and v, a mirror flips the sign of odd frequencies on its axis. */
+    private fun turned(d: DoubleArray, k: Int): DoubleArray {
+        val out = DoubleArray(d.size)
+        for (v in 0 until K) for (u in 0 until K) {
+            val su = if (k and 4 != 0) v else u
+            val sv = if (k and 4 != 0) u else v
+            var sign = 1.0
+            if (k and 2 != 0 && u % 2 == 1) sign = -sign
+            if (k and 1 != 0 && v % 2 == 1) sign = -sign
+            out[v * K + u] = sign * d[sv * K + su]
+        }
+        return out
+    }
+
+    private fun bits(d: DoubleArray): LongArray {
+        val median = d.copyOfRange(1, K * K).sorted()[(K * K - 1) / 2] // ignore the DC term
+        val out = LongArray(K * K / 64)
+        for (i in 0 until K * K) if (d[i] > median) out[i / 64] = out[i / 64] or (1L shl (i % 64))
+        return out
+    }
+}
+
+/**
  * The 8 ways to turn or mirror a square grid. Orientation k = transpose (bit 2), then mirror left-right (bit 1),
  * then mirror top-bottom (bit 0); 0 is as it is. Together they cover every 90° turn, with and without a mirror.
  */
@@ -154,6 +271,10 @@ class Signature(
     val video: Boolean,
     val hash: LongArray? = null,
     val colours: ByteArray? = null,
+    /** Photos: long side / short side of the picture without borders (0 = unknown). */
+    val aspect: Float = 0f,
+    /** Photos: [DctHash] of the 8 orientations. */
+    val dct: Array<LongArray>? = null,
     val audio: IntArray? = null,
     val audioSeconds: Double = 0.0,
     val frames: List<LongArray?> = emptyList(),
@@ -161,9 +282,16 @@ class Signature(
     /** Sound long enough to compare (Cedinia's "clip in longer" preset: at least 10 s). */
     val hasAudio: Boolean get() = audio != null && audio.isNotEmpty() && audioSeconds >= MIN_AUDIO_SECONDS
 
-    val usable: Boolean get() = if (video) hasAudio || frames.any { it != null } else hash != null && colours != null
+    val usable: Boolean get() = if (video) hasAudio || frames.any { it != null } else hash != null && colours != null && dct != null
 
-    fun encode(): String = if (!video) "p" + hex(hash) + ":" + (colours?.let { Base64.getEncoder().encodeToString(it) } ?: "-") else buildString {
+    fun encode(): String = if (!video) {
+        "p" + hex(hash) + ":" + (colours?.let { Base64.getEncoder().encodeToString(it) } ?: "-") + ":" +
+            String.format(java.util.Locale.ROOT, "%.4f", aspect) + ":" + (dct?.let { d ->
+                val buf = ByteBuffer.allocate(8 * 32)
+                for (h in d) for (l in h) buf.putLong(l)
+                Base64.getEncoder().encodeToString(buf.array())
+            } ?: "-")
+    } else buildString {
         append('v').append(String.format(java.util.Locale.ROOT, "%.1f", audioSeconds)).append('|')
         val a = audio
         if (a == null) append('-') else {
@@ -188,10 +316,16 @@ class Signature(
         fun decode(s: String): Signature? = runCatching {
             when (s.firstOrNull()) {
                 'p' -> {
-                    // Photos hashed before the colour check was added have no ':' part: hash them again.
+                    // Photos hashed by an older version (fewer parts): hash them again.
                     val parts = s.substring(1).split(':')
+                    require(parts.size == 4)
                     val colours = if (parts[1] == "-") null else Base64.getDecoder().decode(parts[1]).also { require(it.size == 192) }
-                    Signature(video = false, hash = unhex(parts[0]), colours = colours)
+                    val dct = if (parts[3] == "-") null else {
+                        val buf = ByteBuffer.wrap(Base64.getDecoder().decode(parts[3]))
+                        require(buf.remaining() == 8 * 32)
+                        Array(8) { LongArray(4) { buf.getLong() } }
+                    }
+                    Signature(video = false, hash = unhex(parts[0]), colours = colours, aspect = parts[2].toFloat(), dct = dct)
                 }
                 'v' -> {
                     val parts = s.substring(1).split('|')
