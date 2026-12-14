@@ -154,10 +154,10 @@ struct ScanItem {
 }
 
 /// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
-/// Names the File Renamer wrote ("Bali_00001.jpg", even "Photo_00001.jpg") rank above everything.
+/// Numbered names ("bali_001.jpg", and the File Renamer's "Bali_00001.jpg", even "Photo_00001.jpg") rank above everything.
 /// Keep in step with SortedNames.kt (Android).
 enum SortedNames {
-  /// 3 = a name the File Renamer wrote, 2 = another name a person gave.
+  /// 3 = a numbered name ({name}_{num}), 2 = another name a person gave.
   static let renamed = 3
   static let named = 2
 
@@ -169,23 +169,26 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
-  /// The File Renamer's Base_00001 (zero-padded to 5 digits, 6 past 99999). Longer runs are timestamps
-  /// (FB_IMG_1700000000000), and a base holding a date (VID_20240101_123456) or a bare camera code is a camera's.
-  private static let renamerName = try! NSRegularExpression(pattern: "^(.*\\p{L}.*)_\\d{5,6}$")
-  private static let dateRun = try! NSRegularExpression(pattern: "\\d{6}")
+  /// Exactly {name}_{num}, as the File Renamer writes: a name of letters only (no spaces, symbols or more
+  /// underscores, so IMG_FB_123 and my_bali_001 don't count), one underscore, up to 6 digits (Bali_00001, bali_001).
+  /// Longer runs are timestamps. 5–6 digits only rule out camera codes (so the renamer's Photo_00001 counts);
+  /// a shorter number also rules out camera and app words (IMG_1234, SAM_0001, Screenshot_123 don't count).
+  private static let numberedName = try! NSRegularExpression(pattern: "^(\\p{L}+)_(\\d{1,6})$")
   private static let cameraCodes: Set<String> = ["img", "vid", "dsc", "dscn", "dscf", "pxl", "mvimg", "cimg", "imag", "gopr", "dji"]
 
-  /// 3 = a File Renamer name, 2 = a name a person gave, 1 = such a name with a copy suffix ("bali_001 (1)"), 0 = a camera or app name.
+  /// 3 = a numbered name, 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
   static func rank(_ fileName: String) -> Int {
     let base = (fileName as NSString).deletingPathExtension
     let range = NSRange(base.startIndex..., in: base)
-    if let m = renamerName.firstMatch(in: base, range: range), let r = Range(m.range(at: 1), in: base) {
+    if let m = numberedName.firstMatch(in: base, range: range),
+      let r = Range(m.range(at: 1), in: base), let d = Range(m.range(at: 2), in: base)
+    {
       let name = String(base[r])
-      if dateRun.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) == nil,
-        !cameraCodes.contains(name.lowercased())
-      {
-        return renamed
-      }
+      let nameRange = NSRange(name.startIndex..., in: name)
+      let ownName = base[d].count >= 5
+        ? !cameraCodes.contains(name.lowercased())
+        : auto.firstMatch(in: name, range: nameRange) == nil
+      if ownName { return renamed }
     }
     if !base.contains(where: { $0.isLetter }) || auto.firstMatch(in: base, range: range) != nil { return 0 }
     return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : named

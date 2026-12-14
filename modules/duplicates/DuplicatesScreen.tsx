@@ -221,7 +221,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups near-identical items, keeps the best copy of each group and pre-selects the rest. Files you named with File Renamer (like Bali_00001) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
+        body="Groups near-identical items, keeps the best copy of each group and pre-selects the rest. Files with numbered names you gave (like Bali_001, or File Renamer's Bali_00001) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
       />
       {scope.card}
 
@@ -374,7 +374,7 @@ function Tile({
 
 const Gap = () => <View style={{ height: 12 }} />;
 
-/** Every copy but the best, except names the File Renamer wrote: those go only when the user ticks them. */
+/** Every copy but the best, except numbered names ({name}_{num}): those go only when the user ticks them. */
 function defaultSelection(groups: DupGroup[]) {
   return new Set(groups.flatMap((g) => g.members.slice(1).filter((m) => !m.renamed).map((m) => m.id)));
 }
