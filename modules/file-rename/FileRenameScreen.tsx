@@ -29,6 +29,7 @@ import { FolderAccess, cleanNameInput, useFolderTool } from '../folder-access';
 import {
   SMALL_GROUP_SIZE,
   buildScan,
+  capitalized,
   computeTargets,
   groupRows,
   regroup,
@@ -342,7 +343,7 @@ const GroupHead = memo(function GroupHead({
       ) : null}
       <TextField
         value={name}
-        onChangeText={(t) => onName(index, cleanNameInput(t))}
+        onChangeText={(t) => onName(index, capitalized(cleanNameInput(t)))}
         placeholder={placeholder}
         maxLength={60}
         monospace
