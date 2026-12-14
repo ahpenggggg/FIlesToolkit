@@ -27,3 +27,9 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export function listSummary(names: string[], shown = 2): string {
   return names.length <= shown ? names.join(', ') : `${names.slice(0, shown).join(', ')} +${names.length - shown} more`;
 }
+
+/** Short local date, e.g. "13 Dec 2026"; null for a missing (≤ 0) timestamp. */
+export function shortDate(ms: number): string | null {
+  if (!(ms > 0)) return null;
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}

@@ -21,8 +21,10 @@ object DuplicateFinder {
      */
     private const val SPLIT_GAP = 0.05
 
-    // Best copy first: highest resolution, then largest file, then oldest (most likely the original).
-    private val bestFirst = compareByDescending<MediaItem> { it.width.toLong() * it.height }
+    // Best copy first: a name the user gave ("bali_001") whatever its quality, then highest resolution,
+    // then largest file, then oldest (most likely the original).
+    private val bestFirst = compareByDescending<MediaItem> { SortedNames.rank(it.name) }
+        .thenByDescending { it.width.toLong() * it.height }
         .thenByDescending { it.size }
         .thenBy { it.dateTaken.takeIf { t -> t > 0 } ?: (it.dateModified * 1000) }
 

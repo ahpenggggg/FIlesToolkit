@@ -41,6 +41,11 @@ declare class FTMediaLibraryModule extends NativeModule {
   listFolders(): Promise<Folder[]>;
   /** Moves to Trash (Android) / Recently Deleted (iOS) after the system confirmation. Resolves true if confirmed. */
   trash(ids: string[]): Promise<boolean>;
+  /**
+   * Android: renames items (same folder), asking for write access when needed. Resolves the items renamed,
+   * with the name each ended up with. iOS: Photos keeps original names, so always resolves [].
+   */
+  rename(requests: { id: string; name: string }[]): Promise<{ id: string; name: string }[]>;
 }
 
 export const MediaLibrary = requireNativeModule<FTMediaLibraryModule>('FTMediaLibrary');

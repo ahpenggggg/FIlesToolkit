@@ -67,6 +67,7 @@ public class FTDuplicatesModule: Module {
       let item = ScanItem(
         id: a.localIdentifier, isVideo: a.mediaType == .video, width: a.pixelWidth, height: a.pixelHeight,
         size: MediaLibrary.fileSize(res), date: (a.creationDate?.timeIntervalSince1970 ?? 0) * 1000, durationMs: a.duration * 1000,
+        nameRank: SortedNames.rank(res?.originalFilename ?? ""),
         info: MediaLibrary.assetMap(a, folder: folder, res: res)
       )
       lock.lock()
@@ -88,6 +89,8 @@ public class FTDuplicatesModule: Module {
         "members": g.members.map { m -> [String: Any] in
           var info = m.item.info
           info["similarity"] = m.similarity
+          info["sortedName"] = m.item.nameRank >= SortedNames.named
+          info["renamed"] = m.item.nameRank == SortedNames.renamed
           return info
         },
       ]
