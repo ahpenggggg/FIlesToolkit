@@ -37,6 +37,8 @@ class CompressOptions : Record {
     @Field val id: String = ""
     /** Shown in the notification, e.g. "2 of 5". */
     @Field val label: String = ""
+    /** "h265" (default) or "h264". */
+    @Field val codec: String = "h265"
 }
 
 class RenameItem : Record {
@@ -122,7 +124,8 @@ class CompressModule : Module() {
         val workDir = File(ctx.cacheDir, "compress").apply { mkdirs() }
         var shown = -1
         CompressService.update(ctx, notificationText(o, item.name), -1)
-        val outcome = Transcoder.encode(ctx, item, workDir) { p ->
+        val codec = Codec.of(o.codec)
+        val outcome = Transcoder.encode(ctx, item, workDir, codec) { p ->
             val percent = (p * 100).toInt()
             if (percent != shown) {
                 shown = percent
@@ -149,7 +152,7 @@ class CompressModule : Module() {
                     "newSize" to newSize.toDouble(),
                     "review" to outcome.review,
                     "match" to outcome.match,
-                    "codec" to HandBrake.LABEL,
+                    "codec" to codec.label,
                     "width" to outcome.width,
                     "height" to outcome.height,
                     "savedTo" to MediaWriter.COMPRESSED_FOLDER,

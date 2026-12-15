@@ -14,7 +14,7 @@ android {
     versionName "1.0.0"
     externalNativeBuild {
       cmake {
-        // x264 is prebuilt for exactly these (x264/build.sh).
+        // x264 and x265 are prebuilt for exactly these (x264/build.sh, x265/build.sh).
         abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
       }
     }

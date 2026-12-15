@@ -131,10 +131,12 @@ public class FTMediaLibraryModule: Module {
 
     AsyncFunction("trash") { (ids: [String], promise: Promise) in
       let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-      if assets.count == 0 { promise.resolve(false); return }
+      if assets.count == 0 { promise.resolve([String]()); return }
+      var found: [String] = []
+      assets.enumerateObjects { a, _, _ in found.append(a.localIdentifier) }
       PHPhotoLibrary.shared().performChanges({
         PHAssetChangeRequest.deleteAssets(assets)
-      }) { ok, _ in promise.resolve(ok) }
+      }) { ok, _ in promise.resolve(ok ? found : [String]()) }
     }
 
     // Photos keeps each item's original file name; it cannot be changed.

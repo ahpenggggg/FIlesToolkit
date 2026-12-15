@@ -24,34 +24,25 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * HandBrake's default preset ("Fast 1080p30") with Resolution Limit "720p HD", at RF 26: x264 "fast",
- * Main profile, level 4.0, constant quality RF 26 (a notch finer than the RF 28 first tried), the source frame rate capped at 30 fps, the picture
- * fitted inside 720p keeping its aspect ratio, AAC 160 kbps stereo, MP4.
+ * The one "High quality" preset: aimed at looking like the original at a fraction of its size, not at the smallest
+ * file. The picture keeps its resolution and frame rate; x265 (H.265, Main profile) by default, or x264 (H.264, Main,
+ * level picked by x264 from the size and frame rate) for players without H.265. Encoder preset "medium" (about 10–15%
+ * smaller than "fast" at the same quality, roughly twice as slow), constant quality RF 24, aq-mode 3 (keeps bits in dark
+ * areas, where flat shading would otherwise band or smear), AAC 128 kbps stereo, MP4. Long videos are better done on
+ * a computer: this runs on the phone's CPU.
  */
 object HandBrake {
-    const val PRESET = "fast"
+    const val PRESET = "medium"
     const val PROFILE = "main"
-    const val LEVEL = 40
-    const val RF = 26f
-    const val MAX_LONG = 1280
-    const val MAX_SHORT = 720
-    const val MAX_FPS = 30.0
-    const val AUDIO_BITRATE = 160_000
-    const val LABEL = "H.264 · RF 26"
+    /** 0: x264 picks the level, so 1080p60 and 4K stay valid. */
+    const val LEVEL = 0
+    const val RF = 24f
+    const val AUDIO_BITRATE = 128_000
 
-    /** The output size: fitted inside 1280×720 (720×1280 for portrait), never enlarged, even sides. */
-    fun fit(width: Int, height: Int): Pair<Int, Int> {
-        val landscape = width >= height
-        val maxW = if (landscape) MAX_LONG else MAX_SHORT
-        val maxH = if (landscape) MAX_SHORT else MAX_LONG
-        val scale = min(1.0, min(maxW.toDouble() / width, maxH.toDouble() / height))
-        return even(width * scale) to even(height * scale)
-    }
+    /** The output size: the source's, with even sides (4:2:0 needs them). Keep in step with outputSize in plan.ts. */
+    fun fit(width: Int, height: Int): Pair<Int, Int> = even(width) to even(height)
 
-    private fun even(v: Double): Int {
-        val r = v.roundToInt()
-        return max(2, r - r % 2)
-    }
+    private fun even(v: Int): Int = max(2, v - v % 2)
 }
 
 sealed interface EncodeOutcome {
@@ -77,13 +68,13 @@ object Transcoder {
     private const val AUDIO_PROGRESS = 0.04f
 
     /** Compresses [item] into [workDir]/out.mp4 and checks the result. */
-    suspend fun encode(ctx: Context, item: MediaItem, workDir: File, onProgress: (Float) -> Unit): EncodeOutcome =
+    suspend fun encode(ctx: Context, item: MediaItem, workDir: File, codec: Codec, onProgress: (Float) -> Unit): EncodeOutcome =
         withContext(Dispatchers.Default) {
             val info = probe(ctx, item) ?: return@withContext EncodeOutcome.Failed("Can't read video")
             if (info.hdr) return@withContext EncodeOutcome.Skipped("HDR video isn't supported yet")
             val out = File(workDir, "out.mp4").apply { delete() }
             val (outW, outH) = try {
-                transcode(ctx, item, info, workDir, out, onProgress)
+                transcode(ctx, item, info, workDir, out, codec, onProgress)
             } catch (e: Unsupported) {
                 out.delete()
                 return@withContext EncodeOutcome.Skipped(e.message ?: "Not supported")
@@ -113,8 +104,8 @@ object Transcoder {
             EncodeOutcome.Done(out, review, q, outW, outH)
         }
 
-    /** Decode → scale → x264 → MP4, with the audio re-encoded first. Returns the output size. */
-    private suspend fun transcode(ctx: Context, item: MediaItem, info: Info, workDir: File, out: File, onProgress: (Float) -> Unit): Pair<Int, Int> {
+    /** Decode → scale → x265 / x264 → MP4, with the audio re-encoded first. Returns the output size. */
+    private suspend fun transcode(ctx: Context, item: MediaItem, info: Info, workDir: File, out: File, codec: Codec, onProgress: (Float) -> Unit): Pair<Int, Int> {
         val audioFile = File(workDir, "audio.tmp").apply { delete() }
         val audio = try {
             AudioTrack.prepare(ctx, item, audioFile) { onProgress(it * AUDIO_PROGRESS) }
@@ -126,7 +117,7 @@ object Transcoder {
 
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        var encoder: X264? = null
+        var encoder: VideoEncoder? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         try {
@@ -137,13 +128,9 @@ object Transcoder {
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
-            val srcW = format.getInteger(MediaFormat.KEY_WIDTH)
-            val srcH = format.getInteger(MediaFormat.KEY_HEIGHT)
+            val srcW = visibleSize(format, MediaFormat.KEY_WIDTH, "crop-left", "crop-right")
+            val srcH = visibleSize(format, MediaFormat.KEY_HEIGHT, "crop-top", "crop-bottom")
             val (outW, outH) = HandBrake.fit(srcW, srcH)
-            // HandBrake's "peak 30": keep the source frame rate unless it's above 30.
-            val outFps = min(info.fps, HandBrake.MAX_FPS)
-            val dropFrames = info.fps > HandBrake.MAX_FPS + 0.5
-            val frameIntervalUs = (1_000_000 / HandBrake.MAX_FPS).toLong()
 
             val standard = if (format.containsKey(MediaFormat.KEY_COLOR_STANDARD)) format.getInteger(MediaFormat.KEY_COLOR_STANDARD) else 0
             val colorMatrix = when (standard) {
@@ -154,9 +141,11 @@ object Transcoder {
             val fullRange = format.containsKey(MediaFormat.KEY_COLOR_RANGE) &&
                 format.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
 
-            val enc = X264(outW, outH, (outFps * 1000).roundToInt(), 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, colorMatrix, fullRange)
-                .also { encoder = it }
-            val (sps, pps) = enc.headers()
+            val fpsNum = (info.fps * 1000).roundToInt()
+            val enc: VideoEncoder = when (codec) {
+                Codec.H265 -> X265(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, colorMatrix, fullRange)
+                Codec.H264 -> X264(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, colorMatrix, fullRange)
+            }.also { encoder = it }
 
             val dec = MediaCodec.createDecoderByType(mime).also { decoder = it }
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -165,11 +154,7 @@ object Transcoder {
 
             val mux = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
             if (info.rotation != 0) mux.setOrientationHint(info.rotation)
-            val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH).apply {
-                setByteBuffer("csd-0", ByteBuffer.wrap(sps))
-                setByteBuffer("csd-1", ByteBuffer.wrap(pps))
-            }
-            val videoTrack = mux.addTrack(videoFormat)
+            val videoTrack = mux.addTrack(enc.trackFormat(outW, outH))
             val audioTrack = audio?.let { mux.addTrack(it.format) }
             mux.start()
             muxerStarted = true
@@ -177,7 +162,7 @@ object Transcoder {
 
             val packet = ByteBuffer.allocateDirect(outW * outH * 3 / 2 + (1 shl 20))
             val sample = MediaCodec.BufferInfo()
-            fun write(p: X264.Packet) {
+            fun write(p: Packet) {
                 audioWriter?.writeUntil(p.ptsUs)
                 packet.position(0).limit(p.size)
                 sample.set(0, p.size, p.ptsUs, if (p.keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
@@ -189,7 +174,6 @@ object Transcoder {
             val durationUs = max(1L, info.durationMs * 1000)
             var inputDone = false
             var outputDone = false
-            var lastKept = Long.MIN_VALUE
             while (!outputDone) {
                 coroutineContext.ensureActive()
                 if (!inputDone) {
@@ -208,9 +192,7 @@ object Transcoder {
                 val o = dec.dequeueOutputBuffer(decoded, TIMEOUT_US)
                 if (o < 0) continue
                 val pts = decoded.presentationTimeUs
-                val keep = decoded.size > 0 && (!dropFrames || lastKept == Long.MIN_VALUE || pts - lastKept >= frameIntervalUs - 1000)
-                if (keep) {
-                    lastKept = pts
+                if (decoded.size > 0) {
                     val image = dec.getOutputImage(o) ?: throw Unsupported("The decoder gave no picture")
                     image.use {
                         if (it.format != ImageFormat.YUV_420_888) throw Unsupported("This video's colour format isn't supported yet")
@@ -248,6 +230,11 @@ object Transcoder {
             audioFile.delete()
         }
     }
+
+    /** The picture's width or height without decoder padding (1920×1088 streams show 1920×1080). */
+    private fun visibleSize(f: MediaFormat, key: String, cropStart: String, cropEnd: String): Int =
+        if (f.containsKey(cropStart) && f.containsKey(cropEnd)) f.getInteger(cropEnd) - f.getInteger(cropStart) + 1
+        else f.getInteger(key)
 
     fun probe(ctx: Context, item: MediaItem): Info? = runCatching {
         val ex = MediaExtractor()
@@ -335,7 +322,7 @@ object Transcoder {
 }
 
 /**
- * The audio, re-encoded to AAC 160 kbps stereo (HandBrake's preset) before the video starts, so the
+ * The audio, re-encoded to AAC 128 kbps stereo before the video starts, so the
  * MP4 can be written in one pass. Encoded frames wait in a temp file; [samples] says where each is.
  */
 class AudioTrack(val format: MediaFormat, val samples: List<Sample>) {

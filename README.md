@@ -4,11 +4,11 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 
 | Tool | What it does |
 |---|---|
-| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{name}_{number}` as File Renamer writes them, a name of letters only (`bali_001.jpg`, `Bali_00001.jpg`; not `IMG_FB_123.jpg` or `IMG_1234.jpg`), are never pre-selected, so they only go if you tick them. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
-| **Compress video** (Android) | Re-encodes videos with HandBrake's settings (default preset, 720p HD, RF 26) using x264, in the background with a progress notification. |
-| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders. Anything over 50 MB is listed to check first. |
+| **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos and, on Android, videos with the same sound (re-encoded, trimmed or cut-down copies; see [how matching works](#duplicates-how-matching-works-android)), plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
+| **Compress video** (Android) | Re-encodes videos with one *High quality* preset (original resolution and frame rate, RF 24, preset medium) in H.265 (x265, default) or H.264 (x264), in the background with a progress notification. |
+| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash, which it can also **restore** under the files' own names. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
-| **File names** | Groups files with look-alike names so each group can be renamed in one go: `Name_00001.jpg`, `Name_00002.mp4`, … |
+| **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
 | **Archives** (Android) | Creates ZIPs from files and folders, with an AES-256 password and/or split into parts; extracts ZIP (incl. split and password), RAR 4/5 (incl. password and multi-part) and 7Z. |
 
 ## Screenshots
@@ -71,12 +71,13 @@ src/lib/                 settings.ts (persisted state, AsyncStorage), tasks.ts (
 modules/
   duplicates/            Duplicates
     DuplicatesScreen.tsx, settings.ts, engine.ts (typed native API)
-    android/ ios/        fingerprinting (256-bit DCT pHash + 8×8 colour, cached) and grouping
+    android/ ios/        fingerprinting and grouping (Android: Czkawka-style Mean hash + Chromaprint sound; iOS: DCT pHash + colour)
   compress/              Compress video (Android)
     CompressScreen.tsx, plan.ts (output size, skip rules), settings.ts, engine.ts
-    android/             Transcoder.kt (decode → scale → x264 → MP4, AAC audio), X264.kt + cpp/x264_bridge.c
-                         (JNI, Lanczos-3 scaler), CompressService.kt (foreground service), x264/ (prebuilt
-                         static libraries per ABI and build.sh)
+    android/             Transcoder.kt (decode → scale → x265 or x264 → MP4, AAC audio), VideoEncoder.kt,
+                         X265.kt / X264.kt + cpp/x265_bridge.c, x264_bridge.c (JNI), cpp/scaler.h (Lanczos-3),
+                         CompressService.kt (foreground service), x265/ and x264/ (prebuilt static libraries
+                         per ABI and build.sh)
   cleaner/               System cleaner (Android)
     CleanerScreen.tsx, ReviewSheet.tsx (check an item over 50 MB), model.ts (kinds, 50 MB rule, rows), engine.ts
     android/             Rules.kt (what can be cleaned), Cleaner.kt (scan, re-check and delete), CleanerModule.kt
@@ -119,29 +120,47 @@ Feature modules declare their shared module as a native dependency: `implementat
 | | Android (Kotlin) | iOS (Swift) |
 |---|---|---|
 | Media library | MediaStore, real folder tree | PhotoKit, albums |
-| Fingerprints | 256-bit DCT pHash + 8×8 colour, cached | same algorithm, ported |
-| Grouping | closest-pairs-first, complete linkage, 5% split gap | same, ported |
+| Fingerprints | photos: 256-bit Mean hash (Czkawka) confirmed by DCT pHash, colour and shape; videos: Chromaprint of the sound, frame hashes if silent; cached | 256-bit DCT pHash + 8×8 colour, cached |
+| Grouping | Czkawka: closest parent; videos by shared sound | closest-pairs-first, complete linkage, 5% split gap |
 | Delete | system Trash dialog (30 days) | Recently Deleted (system dialog) |
 | Folder access | in-app folder tree, All files access | Files folder picker, saved bookmark |
 | Renaming | `File.renameTo`, two-phase | `FileManager.moveItem`, two-phase |
 
+## Duplicates: how matching works (Android)
+
+Ported from [Czkawka](https://github.com/qarmin/czkawka) and its Android app Cedinia, with their default settings:
+
+- **Photos:** a 256-bit *Mean* hash (`image_hasher`, 16×16, Triangle filter): grayscale, shrink to 16×16, one bit per cell for "at least as bright as the average". Two photos match when few bits differ: the slider's 80% allows 15 of 256 (Cedinia's *Medium*), 95% allows 3. The 7 turned and mirrored versions of each hash are compared too. Groups form as in Czkawka: each photo joins the closest photo within reach, which becomes the group's parent.
+  Our own additions, because on real libraries the Mean hash alone groups unrelated pictures (it only sees which parts are brighter than the picture's own average, so a dark and a bright photo with the same light layout, a photo and a coincidentally similar turned one, or any two photos shown inside a screenshot with black bars hash alike). The Mean hash only shortlists; a pair is grouped only if also:
+  - **borders trimmed:** uniform letterbox / pillarbox bars are cut off before anything is hashed;
+  - **same shape:** aspect ratios of the trimmed pictures within 12%;
+  - **similar colours:** 8×8 colour grids at least 60% alike (80% for a turned or mirrored match), compared the same way round;
+  - **same structure:** a 256-bit DCT perceptual hash (64×64 grayscale, 16×16 lowest frequencies, median split) at most (1 − threshold) × 160 bits apart, 32 at 80%, in the same orientation. On sample libraries true copies differ by 0–26 bits, burst shots by 28–56 and unrelated pictures the Mean hash calls alike by 90+.
+- **Videos with sound:** the first audio track is decoded (MediaExtractor + MediaCodec, first 20 minutes), mixed to mono, resampled to 11025 Hz and turned into a Chromaprint fingerprint, ported from [rusty-chromaprint](https://github.com/darksv/rusty-chromaprint) (MIT). Two videos match when their sound lines up for at least 90% of the shorter one (Cedinia's *clip in longer* preset: stretches averaging under 4 of 32 differing bits, lengths at least 1:20 apart, sound of 10 s or more). This catches re-encoded, re-shared, trimmed and cut-down copies whatever their frames look like. The 90% is measured on the fingerprint, which skips Chromaprint's first ~2.6 s, so an identical 12 s clip scores 100%.
+- **Videos that are silent, have no sound or are shorter than 10 s:** Mean hashes of 5 frames, compared frame by frame, for videos of about the same length.
+
+Fingerprints are cached (`hashes_v4.tsv`), so a rescan only reads new or changed files. Hashing uses up to 8 cores.
+
 ## Compress video (Android)
 
-Fixed settings, copied from HandBrake's default preset (**Fast 1080p30**) with *Resolution Limit* set to **720p HD**, at **RF 26** (RF 28 looked slightly blocky) — no knobs:
+One fixed **High quality** preset, aimed at looking like the original at a fraction of its size rather than at the smallest file. (It replaced HandBrake's Fast 1080p30 at 720p and RF 26, whose files were much smaller but visibly softer.) The only choice is the codec:
 
 | | |
 |---|---|
-| Video | H.264 with **x264** (the encoder HandBrake uses), preset *fast*, profile Main, level 4.0, constant quality **RF 26**, keyframes at most 10 s apart |
-| Picture | fitted inside 1280×720 (720×1280 for portrait), aspect ratio kept, never enlarged; Lanczos-3 scaling |
-| Frame rate | same as the source, capped at 30 fps |
-| Audio | AAC 160 kbps stereo |
+| Video (default) | H.265 / HEVC with **x265** (HandBrake's H.265 encoder), preset *medium*, profile Main, constant quality **RF 24**, aq-mode 3, keyframes at most 10 s apart |
+| Video (*any player*) | H.264 with **x264** (HandBrake's H.264 encoder), preset *medium*, profile Main, level picked by x264, constant quality **RF 24**, aq-mode 3, keyframes at most 10 s apart |
+| Picture | same resolution as the source (odd sides rounded down to even, which 4:2:0 needs) |
+| Frame rate | same as the source |
+| Audio | AAC 128 kbps stereo |
 | Container | MP4, rotation kept |
 
-Constant quality (RF) means the bitrate follows the picture: busy scenes get more bits, still ones fewer, so sizes vary from video to video. A result is only kept if it saves at least 1 MB and 10%, and it passes a duration and picture check; HDR videos are skipped for now. Phones decode with the hardware decoder and encode on the CPU, so it is slow (minutes per minute of 1080p video). Compressing runs in a foreground service with a progress notification and a wake lock, so it carries on in the background or with the screen off.
+aq-mode 3 (auto-variance, biased to dark areas) keeps shadows and smooth skin from banding or smearing. Preset *medium* gives files about 10–15% smaller than *fast* at the same quality, at roughly twice the encoding time. Expect a 1080p video to take several minutes per minute of video; very long videos (hours) are better done on a computer with HandBrake.
 
-Checked against desktop x264 at the same settings (`ffmpeg -c:v libx264 -preset fast -crf 28 -profile:v main -level 4.0`, Lanczos scaling, tested while the app used RF 28): same picture quality (SSIM 0.984 vs 0.984 on a 1080p → 720p clip).
+Constant quality (RF) means the bitrate follows the picture: busy scenes get more bits, still ones fewer, so sizes vary from video to video. A result is only kept if it saves at least 1 MB and 10%, and it passes a duration and picture check; HDR videos are skipped for now. Phones decode with the hardware decoder and encode on the CPU, so it is slow. Compressing runs in a foreground service with a progress notification and a wake lock, so it carries on in the background or with the screen off.
 
-**Licence:** x264 is GPL-2.0-or-later, so an APK that contains it must be distributed under the GPL (fine for personal and sideloaded use). Rebuild the libraries with `modules/compress/android/x264/build.sh <x264 source>` (the commit used is in `X264_COMMIT`).
+**Why H.265 is the default:** on five phone videos (tested with the earlier 720p settings: desktop ffmpeg, both preset *fast* at CRF 26) x265 scored the same VMAF as x264 (within 1.5 points) with files **33–61% smaller**, but took 1.6–4× as long to encode. H.265 plays on Android 5+, iPhones, Macs and modern TVs; Windows needs the free *HEVC Video Extensions* and some old TVs can't play it, which is what the H.264 option is for.
+
+**Licence:** x264 and x265 are GPL-2.0-or-later, so an APK that contains them must be distributed under the GPL (fine for personal and sideloaded use). Rebuild the libraries with `modules/compress/android/x264/build.sh <x264 source>` (the commit used is in `X264_COMMIT`) and `modules/compress/android/x265/build.sh <x265 source>` (the x265 4.1 release tarball, see `X265_VERSION`).
 
 ## System cleaner (Android)
 
@@ -151,6 +170,9 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 |---|---|
 | Leftovers of removed apps | `Android/media/<package>` folders of apps that are no longer installed (apps removed with "keep data" count as installed) |
 | Expired Trash | `.trashed-<expiry>-name` files whose 30 days in Trash ran out but that the system never removed |
+| Trash (off by default) | `.trashed-<expiry>-name` files still within their 30 days; cleaning deletes them now, **Restore** brings them back |
+| | Both Trash kinds include Huawei's own form, `..trashed-<expiry>-name.hwbk` (EMUI / HarmonyOS). HarmonyOS won't delete those directly but lets them be renamed, so the cleaner renames them to a plain temporary name and then deletes them, retrying a few times (and once more at the end of the clean) because the delete can fail right after the rename |
+| | **Restore:** select files in either Trash section and tap Restore. Each gets its own name back in the same folder (`.trashed-<expiry>-IMG_1.jpg` and `..trashed-<expiry>-IMG_1.jpg.hwbk` both become `IMG_1.jpg`; `IMG_1 (1).jpg` if that name is taken) and shows up in galleries again. Files in Trash over 50 MB aren't locked behind the check: they stay in their Trash section, unticked, so a big backlog can be restored or cleaned in one round |
 | Unfinished saves | `.pending-<expiry>-name` files an app never finished, past their expiry |
 | Temporary files | `.tmp`, `.temp`, `.crdownload`, `.part`, `.partial`, and unfinished torrents (`.!qB`, `.!ut`, `.bc!`, `.aria2`), untouched for 24 hours |
 | Installer files (APKs) | `.apk`, `.apks`, `.xapk`, `.apkm` files untouched for 10 minutes. Each row shows the app and version inside and whether it's **Installed** (same or newer version), **Newer than installed**, **Not installed**, or **Can't check** (split bundles, damaged files). Only **Installed** ones are selected for you, and APKs are never locked under the 50 MB check |
@@ -162,7 +184,7 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 
 - **Over 50 MB:** such items are never selected for you. They are listed first under **Check before cleaning**, locked, and can be selected only after you open them: a folder shows its biggest files, a file opens in another app.
 - **Deleted for good:** cleaned items don't go to Trash. Each one is checked again just before it is deleted, so anything that changed since the scan (a folder that got a file, an app that was reinstalled) is left alone.
-- Inside `Android/` only the leftovers above are touched; inside hidden folders only expired Trash and unfinished saves. Hidden files are kept, except `.DS_Store`, `._name` and `.swp`. `Android/data` and `Android/obb` can't be read by any app since Android 11.
+- Inside `Android/` only the leftovers above are touched; inside hidden folders only Trash and unfinished saves. Hidden files are kept, except `.DS_Store`, `._name` and `.swp`. `Android/data` and `Android/obb` can't be read by any app since Android 11.
 
 ## Folder names
 
@@ -183,8 +205,8 @@ Zero-count segments are left out (`0V20P` becomes `20P`, `22V0P` becomes `22V`),
 3. Type a name for each group you want to rename, or tap the **Use …** suggestion. Tap a file to leave it out. Tap a group's header to close it (only its name field stays) and again to open it; a search shows matches in closed groups too.
    - The **search box** above the list keeps only the files whose name contains what you type (`11 of 3000`), showing every match, and jumps to the first one.
    - Big folders stay quick: the list is virtualized, the fast scroller on the right jumps between groups, and **Back to top** appears once you're a few screens down.
-4. Tap **Rename files** and confirm. Files become `Name_00001.jpg`, `Name_00002.mp4` and so on, numbered in the order shown. A group of one file gets the bare name.
-   Numbers have 5 digits so names sort correctly in any file manager; a sequence that goes past 99999 gets 6 digits for every file (`Name_000001` … `Name_100000`).
+4. Tap **Rename files** and confirm. Files become `NAME_00001.jpg`, `NAME_00002.mp4` and so on (the name is always in capitals), numbered in the order shown. A group of one file gets the bare name.
+   Numbers have 5 digits so names sort correctly in any file manager; a sequence that goes past 99999 gets 6 digits for every file (`NAME_000001` … `NAME_100000`).
 
 Extensions are never changed (compound ones such as `.tar.gz` are kept whole). Groups given the same name are numbered as one sequence, and numbers already taken by other files in the folder are skipped. Unnamed groups are left as they are.
 

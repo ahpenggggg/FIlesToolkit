@@ -26,6 +26,12 @@ export const KINDS: KindInfo[] = [
     icon: 'delete-clock-outline',
   },
   {
+    key: 'trash',
+    title: 'Trash',
+    note: 'Files moved to Trash in the last 30 days, by this app or any other. Select them and tap Restore to bring them back under their own names, or clean to delete them now for good. Off unless you turn it on.',
+    icon: 'delete-outline',
+  },
+  {
     key: 'expiredPending',
     title: 'Unfinished saves',
     note: 'Files an app started saving but never finished, past their expiry.',
@@ -111,9 +117,16 @@ export function apkLabel(item: CleanItem): string | null {
   return app ? `${app} · ${status}` : status;
 }
 
-/** The name people know: MediaStore's ".trashed-1700000000-IMG_1.jpg" is IMG_1.jpg. */
+/** Whether an item is a file in Trash that Restore can give its own name back (Android's and Huawei's forms). */
+export function isRestorable(item: CleanItem): boolean {
+  return (item.kind === 'trash' || item.kind === 'expiredTrash') && !item.isDirectory && /^\.\.?trashed-\d+-.+/.test(item.name);
+}
+
+/** The name people know: MediaStore's ".trashed-1700000000-IMG_1.jpg" (Huawei: "..trashed-…-IMG_1.jpg.hwbk") is IMG_1.jpg. */
 export function displayName(item: CleanItem): string {
-  return item.name.replace(/^\.(pending|trashed)-\d+-/, '');
+  const match = /^\.\.?(pending|trashed)-\d+-(.+)$/.exec(item.name);
+  if (!match) return item.name;
+  return item.name.startsWith('..') ? match[2].replace(/\.hwbk$/, '') : match[2];
 }
 
 /** One row of the results list: a section header or an item. */
@@ -125,7 +138,8 @@ const REVIEW_SECTION = 'review';
 
 /**
  * Flattens the results for the list: first the items over 50 MB to check, biggest first, then each
- * kind's items, biggest first. An item is listed once, in the check section when it's that big.
+ * kind's items, biggest first. An item is listed once, in the check section when it's that big, except
+ * files in Trash: they stay in their own section whatever their size (they can be restored or selected as they are).
  */
 export function resultRows(items: CleanItem[]): ResultRow[] {
   const rows: ResultRow[] = [];
@@ -141,11 +155,11 @@ export function resultRows(items: CleanItem[]): ResultRow[] {
     'Check before cleaning',
     'Each is over 50 MB. Open it to see what it holds; it can only be selected after that.',
     'file-eye-outline',
-    bySize.filter(needsReview),
+    bySize.filter((i) => needsReview(i) && !isRestorable(i)),
     true,
   );
   for (const k of KINDS) {
-    add(k.key, k.title, k.note, k.icon, bySize.filter((i) => i.kind === k.key && !needsReview(i)), false);
+    add(k.key, k.title, k.note, k.icon, bySize.filter((i) => i.kind === k.key && (!needsReview(i) || isRestorable(i))), false);
   }
   return rows;
 }

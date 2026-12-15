@@ -13,6 +13,8 @@ enum class Kind(val key: String) {
     ORPHAN_APP("orphanApp"),
     /** ".trashed-…" files whose 30 days in Trash ran out but that the system never removed. */
     EXPIRED_TRASH("expiredTrash"),
+    /** ".trashed-…" files still within their 30 days in Trash (could still be restored). Off unless asked for. */
+    TRASH("trash"),
     /** ".pending-…" files an app started saving and never finished, past their expiry. */
     EXPIRED_PENDING("expiredPending"),
     /** .tmp files and unfinished downloads. */
@@ -66,8 +68,11 @@ object Rules {
     /** Installer files: a plain APK, and the split-APK bundles of SAI, APKPure and APKMirror. */
     private val APK_EXTENSIONS = setOf("apk", "apks", "xapk", "apkm")
 
-    /** MediaStore's stand-ins: ".trashed-<expiry>-name" and ".pending-<expiry>-name", expiry in seconds. */
-    private val EXPIRING = Regex("""^\.(pending|trashed)-(\d+)-.+""")
+    /**
+     * MediaStore's stand-ins: ".trashed-<expiry>-name" and ".pending-<expiry>-name", expiry in seconds.
+     * Huawei (EMUI / HarmonyOS) writes its own: "..trashed-<expiry>-name.hwbk".
+     */
+    private val EXPIRING = Regex("""^\.\.?(pending|trashed)-(\d+)-.+""")
 
     private val PACKAGE = Regex("""^[A-Za-z]\w*(\.[A-Za-z]\w*)+$""")
 
@@ -76,6 +81,20 @@ object Rules {
         "Alarms", "Audiobooks", "DCIM", "Documents", "Download", "Movies", "Music", "Notifications",
         "Pictures", "Podcasts", "Recordings", "Ringtones", "DCIM/Camera", "Pictures/Screenshots",
     )
+
+    /** Huawei's Trash backup ("..trashed-<expiry>-name.hwbk"): HarmonyOS won't delete it, but will rename it. */
+    fun isHuaweiTrash(name: String) = name.endsWith(".hwbk") && EXPIRING.matches(name)
+
+    private val TRASHED = Regex("""^\.\.?trashed-\d+-(.+)$""")
+
+    /**
+     * The name a file in Trash had before: ".trashed-<expiry>-IMG_1.jpg" (Android) and
+     * "..trashed-<expiry>-IMG_1.jpg.hwbk" (Huawei) were both IMG_1.jpg. Null when [name] isn't a Trash name.
+     */
+    fun originalName(name: String): String? {
+        val base = TRASHED.matchEntire(name)?.groupValues?.get(1) ?: return null
+        return base.removeSuffix(".hwbk").takeIf { it.isNotEmpty() && it != "." && it != ".." }
+    }
 
     /** Apps' own folders: only their leftovers (ORPHAN_APP) are ever touched in here. */
     fun isAppArea(rel: String) = rel == "Android" || rel.startsWith("Android/")
@@ -90,8 +109,9 @@ object Rules {
         val name = file.name
         EXPIRING.matchEntire(name)?.let { match ->
             val expires = match.groupValues[2].toLongOrNull() ?: return null
-            if (expires * 1000 >= now) return null
-            return if (match.groupValues[1] == "trashed") Kind.EXPIRED_TRASH else Kind.EXPIRED_PENDING
+            val trashed = match.groupValues[1] == "trashed"
+            if (expires * 1000 >= now) return if (trashed) Kind.TRASH else null
+            return if (trashed) Kind.EXPIRED_TRASH else Kind.EXPIRED_PENDING
         }
         if (inHidden) return null
         val ext = name.substringAfterLast('.', "").lowercase()

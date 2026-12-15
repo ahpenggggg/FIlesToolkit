@@ -90,7 +90,7 @@ public class FTDuplicatesModule: Module {
           var info = m.item.info
           info["similarity"] = m.similarity
           info["sortedName"] = m.item.nameRank >= SortedNames.named
-          info["renamed"] = m.item.nameRank == SortedNames.renamed
+          info["renamed"] = m.item.nameRank >= SortedNames.protected
           return info
         },
       ]

@@ -1,10 +1,11 @@
 package expo.modules.filetoolkit.compress
 
+import android.media.MediaFormat
 import java.nio.ByteBuffer
 
 /** x264 through JNI (src/main/cpp/x264_bridge.c). One instance encodes one video. */
 class X264(width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset: String, profile: String, level: Int, colorMatrix: Int, fullRange: Boolean) :
-    AutoCloseable {
+    VideoEncoder {
     private var handle = nativeOpen(width, height, fpsNum, fpsDen, crf, preset, profile, level, colorMatrix, fullRange)
 
     init {
@@ -12,18 +13,17 @@ class X264(width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset
     }
 
     /** SPS and PPS with start codes: the MP4 track's csd-0 and csd-1. */
-    fun headers(): Pair<ByteArray, ByteArray> {
+    override fun trackFormat(width: Int, height: Int): MediaFormat {
         val h = nativeHeaders(handle) ?: error("Encoder headers unavailable")
-        return h[0] to h[1]
+        return MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setByteBuffer("csd-0", ByteBuffer.wrap(h[0]))
+            setByteBuffer("csd-1", ByteBuffer.wrap(h[1]))
+        }
     }
-
-    /** One encoded frame: [size] bytes in the output buffer. */
-    data class Packet(val size: Int, val ptsUs: Long, val keyFrame: Boolean)
 
     private val meta = LongArray(3)
 
-    /** Encodes a decoded frame; null while x264 is still holding frames back (for B-frames). */
-    fun encode(
+    override fun encode(
         y: ByteBuffer, yOffset: Int, yRowStride: Int,
         u: ByteBuffer, uOffset: Int, v: ByteBuffer, vOffset: Int, uvRowStride: Int, uvPixelStride: Int,
         width: Int, height: Int, ptsUs: Long, out: ByteBuffer,
@@ -33,8 +33,7 @@ class X264(width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset
         return if (n == 0) null else Packet(n, meta[0], meta[2] == 1L)
     }
 
-    /** The frames still held back after the last input, one at a time; null when done. */
-    fun flush(out: ByteBuffer): Packet? {
+    override fun flush(out: ByteBuffer): Packet? {
         val n = nativeFlush(handle, out, meta)
         check(n >= 0) { "H.264 encoding failed" }
         return if (n == 0) null else Packet(n, meta[0], meta[2] == 1L)

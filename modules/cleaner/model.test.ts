@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CleanItem } from './engine.ts';
-import { REVIEW_BYTES, apkLabel, defaultSelection, displayName, needsReview, resultRows } from './model.ts';
+import { REVIEW_BYTES, apkLabel, defaultSelection, displayName, isRestorable, needsReview, resultRows } from './model.ts';
 
 function item(over: Partial<CleanItem>): CleanItem {
   return { path: '/storage/emulated/0/a', name: 'a', kind: 'temp', isDirectory: false, size: 10, files: 1, modified: 0, ...over };
@@ -21,8 +21,28 @@ test('everything up to 50 MB is selected; bigger items are not', () => {
   assert.deepEqual([...defaultSelection([small, big])], ['/s']);
 });
 
+test('only files in Trash can be restored', () => {
+  assert.equal(isRestorable(item({ name: '.trashed-1999999999-IMG_2.jpg', kind: 'trash' })), true);
+  assert.equal(isRestorable(item({ name: '..trashed-1798905126-IMG_00014.jpg.hwbk', kind: 'trash' })), true);
+  assert.equal(isRestorable(item({ name: '.trashed-1700000000-IMG_1.jpg', kind: 'expiredTrash' })), true);
+  assert.equal(isRestorable(item({ name: '.pending-1700000000-VID.mp4', kind: 'expiredPending' })), false);
+  assert.equal(isRestorable(item({ name: 'report.tmp', kind: 'temp' })), false);
+});
+
+test('big files in Trash stay in the Trash section, unselected', () => {
+  const big = item({ path: '/t', name: '..trashed-1999999999-VID.mp4.hwbk', kind: 'trash', size: 300 * MB });
+  const rows = resultRows([big, item({ path: '/x', size: 60 * MB })]);
+  const row = rows.find((r) => r.type === 'item' && r.item.path === '/t');
+  assert.equal(row?.type === 'item' && row.section, 'trash');
+  assert.equal(row?.type === 'item' && row.review, false);
+  assert.equal(defaultSelection([big]).has('/t'), false);
+});
+
 test('MediaStore prefixes are dropped from names', () => {
   assert.equal(displayName(item({ name: '.trashed-1700000000-IMG_1.jpg', kind: 'expiredTrash' })), 'IMG_1.jpg');
+  assert.equal(displayName(item({ name: '.trashed-1999999999-IMG_2.jpg', kind: 'trash' })), 'IMG_2.jpg');
+  assert.equal(displayName(item({ name: '..trashed-1798905126-IMG_00014.jpg.hwbk', kind: 'trash' })), 'IMG_00014.jpg');
+  assert.equal(displayName(item({ name: '..trashed-1799773995-self (3).jpg.hwbk', kind: 'trash' })), 'self (3).jpg');
   assert.equal(displayName(item({ name: '.pending-1700000000-VID.mp4', kind: 'expiredPending' })), 'VID.mp4');
   assert.equal(displayName(item({ name: 'report.tmp' })), 'report.tmp');
 });

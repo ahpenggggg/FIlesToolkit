@@ -6,6 +6,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 export type CleanKind =
   | 'orphanApp'
   | 'expiredTrash'
+  | 'trash'
   | 'expiredPending'
   | 'temp'
   | 'apk'
@@ -59,6 +60,13 @@ export interface CleanResult {
   freed: number;
 }
 
+export interface RestoreResult {
+  /** Each Trash file's old path and its path now, under its own name. */
+  restored: { from: string; to: string }[];
+  /** Items that couldn't be renamed or aren't Trash files any more. */
+  failed: number;
+}
+
 export type CleanerProgressEvent = { stage: string; done: number; total: number };
 
 type Events = {
@@ -72,7 +80,9 @@ declare class FTCleanerModule extends NativeModule<Events> {
   open(path: string): Promise<void>;
   /** Each item is checked again before it's deleted, for good. */
   clean(items: { path: string; kind: CleanKind }[]): Promise<CleanResult>;
-  /** Stops scan or clean (its promise rejects with E_CANCELLED). */
+  /** Gives Trash files (kinds 'trash' and 'expiredTrash') their own names back, which takes them out of Trash. */
+  restore(paths: string[]): Promise<RestoreResult>;
+  /** Stops scan, clean or restore (its promise rejects with E_CANCELLED). */
   cancel(): void;
 }
 

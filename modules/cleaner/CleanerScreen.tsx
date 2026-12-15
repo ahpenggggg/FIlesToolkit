@@ -29,7 +29,7 @@ import {
 } from '@/ui';
 import { ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { Cleaner, type CleanItem, type CleanKind } from './engine';
-import { KINDS, apkLabel, defaultSelection, displayName, needsReview, resultRows, type ResultRow } from './model';
+import { KINDS, apkLabel, defaultSelection, displayName, isRestorable, needsReview, resultRows, type ResultRow } from './model';
 import { ReviewSheet } from './ReviewSheet';
 import { DEFAULT_CLEANER_SETTINGS, type CleanerSettings } from './settings';
 
@@ -75,9 +75,17 @@ export default function CleanerScreen() {
   const titles = useMemo(() => new Map(rows.flatMap((r) => (r.type === 'head' ? [[r.section, r.title] as const] : []))), [rows]);
   const chosen = useMemo(() => items.filter((i) => selected.has(i.path)), [items, selected]);
   const chosenBytes = chosen.reduce((n, i) => n + i.size, 0);
+  /** Selected files in Trash, which Restore can bring back. */
+  const restorable = useMemo(() => chosen.filter(isRestorable), [chosen]);
 
-  /** Whether an item may be selected: anything up to 50 MB, bigger ones once checked. */
-  const selectable = useCallback((item: CleanItem) => !needsReview(item) || reviewed.has(item.path), [reviewed]);
+  /**
+   * Whether an item may be selected: anything up to 50 MB, bigger ones once checked. Files in Trash can always be
+   * selected (to restore, or to clean after the confirmation), so a big Trash backlog goes in one round.
+   */
+  const selectable = useCallback(
+    (item: CleanItem) => !needsReview(item) || reviewed.has(item.path) || isRestorable(item),
+    [reviewed],
+  );
 
   const pressItem = useCallback(
     (item: CleanItem) => {
@@ -126,6 +134,25 @@ export default function CleanerScreen() {
     }
   };
 
+  const doRestore = async () => {
+    setCleaning(true);
+    setProgress({ stage: 'Restoring', done: 0, total: restorable.length });
+    try {
+      const result = await Cleaner!.restore(restorable.map((i) => i.path));
+      const back = new Set(result.restored.map((r) => r.from));
+      setItems((list) => list.filter((i) => !back.has(i.path)));
+      setSelected((cur) => new Set([...cur].filter((p) => !back.has(p))));
+      const failed =
+        result.failed > 0 ? `\n\n${result.failed} couldn't be restored: they changed since the scan or couldn't be renamed.` : '';
+      Alert.alert('Restored', `${plural(result.restored.length, 'file is', 'files are')} back under their own names, in the same folders.${failed}`);
+    } catch (e) {
+      if (isCancelled(e)) Alert.alert('Stopped', 'What was already restored stays restored. Scan again to see what is left.');
+      else Alert.alert('Restore failed', errorMessage(e));
+    } finally {
+      setCleaning(false);
+    }
+  };
+
   const confirmClean = () => {
     const big = chosen.filter(needsReview).length;
     Alert.alert(
@@ -160,20 +187,33 @@ export default function CleanerScreen() {
         </ToolScreen>
       );
     }
-    const toCheck = items.filter((i) => needsReview(i) && !reviewed.has(i.path)).length;
+    const toCheck = items.filter((i) => needsReview(i) && !reviewed.has(i.path) && !isRestorable(i)).length;
     return (
       <ToolScreen
         tool="cleaner"
         scroll={false}
         action={
-          <Button
-            label={`Clean ${chosen.length} · ${bytes(chosenBytes)}`}
-            icon="broom"
-            variant="danger"
-            onPress={confirmClean}
-            disabled={chosen.length === 0}
-            loading={cleaning}
-          />
+          <View style={styles.actions}>
+            {restorable.length > 0 ? (
+              <Button
+                label={`Restore ${restorable.length}`}
+                icon="restore"
+                variant="secondary"
+                onPress={doRestore}
+                disabled={cleaning}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            <Button
+              label={restorable.length > 0 ? `Clean ${chosen.length}` : `Clean ${chosen.length} · ${bytes(chosenBytes)}`}
+              icon="broom"
+              variant="danger"
+              onPress={confirmClean}
+              disabled={chosen.length === 0}
+              loading={cleaning}
+              style={{ flex: 1 }}
+            />
+          </View>
         }
       >
         <FastList
@@ -358,6 +398,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 24 },
   header: { gap: 12, paddingBottom: 4 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actions: { flexDirection: 'row', gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionHead: { gap: 2, paddingTop: 16, paddingBottom: 8, paddingHorizontal: 4 },
   item: {

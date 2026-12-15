@@ -14,6 +14,7 @@ import {
   Icon,
   ProgressBar,
   SectionLabel,
+  Segmented,
   ToggleRow,
   ToolScreen,
   Txt,
@@ -135,7 +136,7 @@ export default function CompressScreen() {
         setStatus((s) => ({ ...s, [v.id]: { kind: 'working', progress: null } }));
         let st: JobStatus;
         try {
-          const r = await Compressor.compressVideo({ id: v.id, label: `${i + 1} of ${chosen.length}` });
+          const r = await Compressor.compressVideo({ id: v.id, label: `${i + 1} of ${chosen.length}`, codec: settings.codec });
           if (r.status === 'compressed') {
             const parts = [
               r.codec,
@@ -175,11 +176,17 @@ export default function CompressScreen() {
       return;
     }
     try {
-      const ok = await MediaLibrary.trash(done.map(([id]) => id));
-      if (ok) {
-        await Compressor.finalizeNames(done.map(([, s]) => ({ id: s.newId, name: s.finalName }))).catch(() => {});
-        const saved = done.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
-        Alert.alert('Done', `${done.length} replaced · ${bytes(saved)} saved · originals in ${trashName()}`);
+      const moved = new Set(await MediaLibrary.trash(done.map(([id]) => id)));
+      const replaced = done.filter(([id]) => moved.has(id));
+      if (replaced.length > 0) {
+        await Compressor.finalizeNames(replaced.map(([, s]) => ({ id: s.newId, name: s.finalName }))).catch(() => {});
+        const saved = replaced.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
+        const kept = done.length - replaced.length;
+        Alert.alert(
+          'Done',
+          `${replaced.length} replaced · ${bytes(saved)} saved · originals in ${trashName()}` +
+            (kept > 0 ? `\n${plural(kept, 'original')} kept (cancelled); both versions are in your gallery.` : ''),
+        );
       } else {
         Alert.alert('Originals kept', 'Both versions are now in your gallery.');
       }
@@ -204,7 +211,7 @@ export default function CompressScreen() {
         <>
           <Hero
             title="Shrink big videos."
-            body={`Re-encodes videos the way HandBrake does with its default preset at 720p and RF ${HANDBRAKE.rf} (x264). It takes a while, keeps going in the background with a notification, and keeps a result only if it saves at least 10%. Everything runs on your phone.`}
+            body={`Re-encodes videos in H.265 (x265) or H.264 (x264) at RF ${HANDBRAKE.rf}, keeping their resolution and frame rate, so they look like the original at a fraction of the size. It's slow (several minutes per minute of 1080p), keeps going in the background with a notification, and keeps a result only if it saves at least 10%. Everything runs on your phone; very long videos are better done on a computer.`}
           />
           {scope.card}
         </>
@@ -212,8 +219,20 @@ export default function CompressScreen() {
 
       {browsing ? (
         <Card style={{ gap: 12 }}>
-          <SectionLabel>HandBrake settings</SectionLabel>
-          <Txt v="small">{HANDBRAKE.summary}</Txt>
+          <SectionLabel>High quality</SectionLabel>
+          <Segmented
+            options={[
+              { key: 'h265', label: 'H.265 · smaller' },
+              { key: 'h264', label: 'H.264 · any player' },
+            ]}
+            value={settings.codec ?? 'h265'}
+            onChange={(k) => setSettings((s) => ({ ...s, codec: k }))}
+          />
+          <Txt v="small">
+            {(settings.codec ?? 'h265') === 'h265'
+              ? `H.265 (x265) · ${HANDBRAKE.summary}. About a third to half the size of H.264 at the same quality, but 2–3× slower; some old TVs and Windows without the HEVC extension can't play it.`
+              : `H.264 (x264) · ${HANDBRAKE.summary}. Plays on everything.`}
+          </Txt>
           <Divider />
           <ToggleRow
             label="Delete originals"

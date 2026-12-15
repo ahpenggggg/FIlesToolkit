@@ -104,7 +104,8 @@ export function suggestionFor(fileNames: string[]): string {
   let end = start;
   while (end < base.length && isLetter(base.charAt(end))) end++;
   const word = base.substring(start, end);
-  return word.length === 0 ? '' : word.substring(0, 1).toUpperCase() + word.substring(1);
+  // In capitals, as every group name is (see allCaps in model.ts).
+  return word.toUpperCase();
 }
 
 /** Sequence numbers have at least this many digits: Base_00001 (as Sony cameras do: DSC00001). */

@@ -154,11 +154,13 @@ struct ScanItem {
 }
 
 /// Tells file names a person gave ("bali_001.jpg") from ones a camera or app gave ("IMG_1234.jpg").
-/// Numbered names ("bali_001.jpg", and the File Renamer's "Bali_00001.jpg", even "Photo_00001.jpg") rank above everything.
+/// Names exactly {ALLCAPS}_{number} ("ISABE_123.jpg", "BALI_00001.jpg", "IMG_00862.jpg") rank above everything and are
+/// protected: never pre-selected. Among them an ordinary word beats a camera or app word (ISABE_123 over VID_123).
 /// Keep in step with SortedNames.kt (Android).
 enum SortedNames {
-  /// 3 = a numbered name ({name}_{num}), 2 = another name a person gave.
-  static let renamed = 3
+  /// Ranks at or above this are {ALLCAPS}_{number}: protected.
+  static let protected = 3
+  /// Ranks at or above this are names a person gave.
   static let named = 2
 
   private static let auto = try! NSRegularExpression(
@@ -169,28 +171,20 @@ enum SortedNames {
     options: .caseInsensitive)
   private static let copySuffix = try! NSRegularExpression(
     pattern: "(?:\\s*\\(\\d+\\)|[ _-]copy(?:[ _-]?\\d+)?)$", options: .caseInsensitive)
-  /// Exactly {name}_{num}, as the File Renamer writes: a name of letters only (no spaces, symbols or more
-  /// underscores, so IMG_FB_123 and my_bali_001 don't count), one underscore, up to 6 digits (Bali_00001, bali_001).
-  /// Longer runs are timestamps. 5–6 digits only rule out camera codes (so the renamer's Photo_00001 counts);
-  /// a shorter number also rules out camera and app words (IMG_1234, SAM_0001, Screenshot_123 don't count).
-  private static let numberedName = try! NSRegularExpression(pattern: "^(\\p{L}+)_(\\d{1,6})$")
-  private static let cameraCodes: Set<String> = ["img", "vid", "dsc", "dscn", "dscf", "pxl", "mvimg", "cimg", "imag", "gopr", "dji"]
+  /// Exactly {ALLCAPS}_{number}, as the File Renamer writes: letters with no lower case, one underscore, digits.
+  /// Letters without case count as capitals, so Chinese is fine (BALI_00001, IMG_00862, IMG陈金品_123, 陈金品_123).
+  /// Nothing else counts: no lower case (bali_001, Bali_00001, img陈金品_123), spaces, symbols or more underscores
+  /// (IMG_FB_123, FBGRP~28).
+  private static let numberedName = try! NSRegularExpression(pattern: "^[\\p{Lu}\\p{Lt}\\p{Lo}\\p{Lm}]+_\\d+$")
 
-  /// 3 = a numbered name, 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
+  /// 4 = {ALLCAPS}_{number} with an ordinary word (ISABE_123), 3 = {ALLCAPS}_{number} with a camera or app word
+  /// (VID_123, IMG_00862), 2 = another name a person gave, 1 = such a name with a copy suffix ("bali (1)"), 0 = a camera or app name.
   static func rank(_ fileName: String) -> Int {
     let base = (fileName as NSString).deletingPathExtension
     let range = NSRange(base.startIndex..., in: base)
-    if let m = numberedName.firstMatch(in: base, range: range),
-      let r = Range(m.range(at: 1), in: base), let d = Range(m.range(at: 2), in: base)
-    {
-      let name = String(base[r])
-      let nameRange = NSRange(name.startIndex..., in: name)
-      let ownName = base[d].count >= 5
-        ? !cameraCodes.contains(name.lowercased())
-        : auto.firstMatch(in: name, range: nameRange) == nil
-      if ownName { return renamed }
-    }
-    if !base.contains(where: { $0.isLetter }) || auto.firstMatch(in: base, range: range) != nil { return 0 }
+    let cameraWord = auto.firstMatch(in: base, range: range) != nil
+    if numberedName.firstMatch(in: base, range: range) != nil { return cameraWord ? protected : protected + 1 }
+    if !base.contains(where: { $0.isLetter }) || cameraWord { return 0 }
     return copySuffix.firstMatch(in: base, range: range) != nil ? 1 : named
   }
 }

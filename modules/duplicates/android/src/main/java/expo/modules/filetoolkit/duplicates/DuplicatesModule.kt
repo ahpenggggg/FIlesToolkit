@@ -1,6 +1,7 @@
 package expo.modules.filetoolkit.duplicates
 
 import android.content.Context
+import android.util.Log
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -20,6 +21,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -57,24 +59,32 @@ class DuplicatesModule : Module() {
 
     private suspend fun scan(o: ScanOptions): List<Map<String, Any?>> {
         val filter = FolderFilter(o.folderIds.toSet(), o.includeSubfolders)
-        val cache = HashCache(File(ctx.filesDir, "hashes_v2.tsv"))
+        // v4: Czkawka-style fingerprints (Mean hash for photos, sound for videos); older caches are rebuilt once.
+        val cache = HashCache(File(ctx.filesDir, "hashes_v4.tsv"))
+        val contents = HashCache(File(ctx.filesDir, "contents_v1.tsv"))
         progress("Reading media library…", 0, 0)
         try {
             val items = withContext(Dispatchers.IO) {
+                File(ctx.filesDir, "hashes_v2.tsv").delete()
+                File(ctx.filesDir, "hashes_v3.tsv").delete()
                 cache.load()
+                contents.load()
                 MediaScanner.query(ctx, o.photos, o.videos, filter)
             }
             items.forEach(MediaRegistry::remember)
             val total = items.size
+            val t0 = System.currentTimeMillis()
+            val cached = items.count { cache.text(it) != null }
             val done = AtomicInteger(0)
             progress("Analyzing", 0, total)
-            val gate = Semaphore(4)
+            // Like Czkawka, use every core: photos are CPU-bound, videos mostly audio decoding (software codecs).
+            val gate = Semaphore(Runtime.getRuntime().availableProcessors().coerceIn(4, 8))
             val entries = coroutineScope {
                 items.map { item ->
                     async(Dispatchers.IO) {
                         gate.withPermit {
                             ensureActive()
-                            val sig = cache.get(item) ?: Hasher.signature(ctx, item)?.also { cache.put(item, it) }
+                            val sig = cache.get(item) ?: Hasher.signature(ctx, item) { isActive }?.also { cache.put(item, it) }
                             val d = done.incrementAndGet()
                             if (d % 20 == 0 || d == total) progress("Analyzing", d, total)
                             sig?.let { item to it }
@@ -82,24 +92,43 @@ class DuplicatesModule : Module() {
                     }
                 }.awaitAll().filterNotNull()
             }
-            if (o.photos && o.videos && o.folderIds.isEmpty()) cache.prune(items.map(cache::key).toSet())
+            if (o.photos && o.videos && o.folderIds.isEmpty()) {
+                val keys = items.map(cache::key).toSet()
+                cache.prune(keys)
+                contents.prune(keys)
+            }
+
+            val t1 = System.currentTimeMillis()
+            Log.i(TAG, "fingerprints: ${items.size} items (${items.count { it.isVideo }} videos, $cached cached), " +
+                "${entries.size} hashed, ${entries.count { it.second.usable }} usable, ${entries.count { it.second.hasAudio }} with sound, ${t1 - t0} ms")
+            progress("Finding exact copies", 0, 0)
+            val exact = ExactCopies.find(ctx, items, contents) { d, t -> progress("Finding exact copies", d, t) }
 
             progress("Comparing", 0, entries.size)
-            val groups = DuplicateFinder.find(entries, o.threshold) { d, t -> progress("Comparing", d, t) }
+            val t2 = System.currentTimeMillis()
+            val groups = DuplicateFinder.find(entries, exact, o.threshold) { d, t -> progress("Comparing", d, t) }
+            val t3 = System.currentTimeMillis()
+            Log.i(TAG, "exact copies: ${exact.size} sets, ${t2 - t1} ms; comparing: ${groups.size} groups " +
+                "(${groups.count { it.isVideo }} video), ${groups.sumOf { it.members.size }} items, ${t3 - t2} ms; total ${t3 - t0} ms")
             return groups.map { g ->
                 mapOf(
                     "id" to g.id.toString(),
                     "members" to g.members.map { m ->
                         val rank = SortedNames.rank(m.item.name)
-                        MediaRegistry.asset(m.item) + ("similarity" to m.similarity) +
-                            ("sortedName" to (rank >= SortedNames.NAMED)) + ("renamed" to (rank == SortedNames.RENAMED))
+                        MediaRegistry.asset(m.item) + ("similarity" to m.similarity) + ("exact" to m.exact) +
+                            ("sortedName" to (rank >= SortedNames.NAMED)) + ("renamed" to (rank >= SortedNames.PROTECTED))
                     },
                 )
             }
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { runCatching { cache.save() } }
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { cache.save() }
+                runCatching { contents.save() }
+            }
         }
     }
+
+    private companion object { const val TAG = "FTDuplicates" }
 
     private var lastProgress = 0L
 

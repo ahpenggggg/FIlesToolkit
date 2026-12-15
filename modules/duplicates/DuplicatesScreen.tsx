@@ -93,18 +93,20 @@ export default function DuplicatesScreen() {
     const ids = [...selected];
     setDeleting(true);
     try {
-      const ok = await MediaLibrary.trash(ids);
-      if (!ok) return;
-      // Trash first: it frees the sorted name for the kept copy that takes it.
+      const moved = await MediaLibrary.trash(ids);
+      if (moved.length === 0) return;
+      const gone = new Set(moved);
+      // Trash first: it frees the sorted name for the kept copy that takes it. Only renames whose sorted copy
+      // really went (a cancelled batch keeps its items).
+      const toRename = plannedRenames(groups, gone);
       let renamed: { id: string; name: string }[] = [];
-      if (renames.size > 0) {
+      if (toRename.size > 0) {
         try {
-          renamed = await MediaLibrary.rename([...renames].map(([id, name]) => ({ id, name })));
+          renamed = await MediaLibrary.rename([...toRename].map(([id, name]) => ({ id, name })));
         } catch {
           // Reported below as not renamed.
         }
       }
-      const gone = new Set(ids);
       const newName = new Map(renamed.map((r) => [r.id, r.name]));
       setGroups((gs) =>
         gs
@@ -114,10 +116,12 @@ export default function DuplicatesScreen() {
           }))
           .filter((g) => g.members.length >= 2),
       );
-      setSelected(new Set());
-      const lines = [`${plural(ids.length, 'item')} moved to ${trashName()} · ${bytes(selectedBytes)} freed`];
+      setSelected((cur) => new Set([...cur].filter((id) => !gone.has(id))));
+      const freed = groups.flatMap((g) => g.members).filter((m) => gone.has(m.id)).reduce((n, m) => n + m.size, 0);
+      const lines = [`${plural(moved.length, 'item')} moved to ${trashName()} · ${bytes(freed)} freed`];
+      if (moved.length < ids.length) lines.push(`${plural(ids.length - moved.length, 'item')} not moved (cancelled); still selected.`);
       if (renamed.length > 0) lines.push(`${plural(renamed.length, 'kept copy', 'kept copies')} took the sorted name.`);
-      if (renamed.length < renames.size) lines.push(`${plural(renames.size - renamed.length, 'kept copy', 'kept copies')} could not be renamed.`);
+      if (renamed.length < toRename.size) lines.push(`${plural(toRename.size - renamed.length, 'kept copy', 'kept copies')} could not be renamed.`);
       Alert.alert('Done', lines.join('\n'));
     } catch (e) {
       Alert.alert('Delete failed', errorMessage(e));
@@ -221,7 +225,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups near-identical items, keeps the best copy of each group and pre-selects the rest. Files with numbered names you gave (like Bali_001, or File Renamer's Bali_00001) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
+        body="Groups exact copies and near-identical items (rotated or mirrored photos too, and on Android videos with the same sound), keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
       />
       {scope.card}
 
@@ -254,8 +258,9 @@ export default function DuplicatesScreen() {
           </Txt>
         </View>
         <Txt v="caption" color={c.muted}>
-          Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical
-          shots. 60–70% catches burst shots — review before deleting.
+          {Platform.OS === 'android'
+            ? 'Photos: Czkawka\'s hash shortlists, then shape, colours and a finer structure hash must agree (black bars ignored). 80%+ ≈ resized, re-saved or re-shared copies; 60–70% also catches burst shots, so review before deleting. Videos with sound are matched by their sound (copies, re-encodes, trims and clips of 10 s or more); silent or shorter ones by their frames.'
+            : 'Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical shots. 60–70% catches burst shots — review before deleting.'}
         </Txt>
       </Card>
 
@@ -349,7 +354,7 @@ function Tile({
         ) : null}
       </View>
       <Txt v="smallStrong" style={{ marginTop: 6 }} color={selected ? c.danger : c.ink}>
-        {keeper ? 'Kept by default' : m.renamed ? `Renamed · ${m.similarity}% match` : `${m.similarity}% match`}
+        {keeper ? 'Kept by default' : `${m.renamed ? 'Renamed · ' : ''}${m.exact ? 'Exact copy' : `${m.similarity}% match`}`}
       </Txt>
       <Txt v="caption" color={c.ink} numberOfLines={1} ellipsizeMode="middle">
         {m.name}
@@ -374,7 +379,7 @@ function Tile({
 
 const Gap = () => <View style={{ height: 12 }} />;
 
-/** Every copy but the best, except numbered names ({name}_{num}): those go only when the user ticks them. */
+/** Every copy but the best, except {ALLCAPS}_{number} names: those go only when the user ticks them. */
 function defaultSelection(groups: DupGroup[]) {
   return new Set(groups.flatMap((g) => g.members.slice(1).filter((m) => !m.renamed).map((m) => m.id)));
 }

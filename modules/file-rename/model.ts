@@ -86,7 +86,12 @@ export function regroup(scan: FileScan, previousGroups: FileGroup[], strictMatch
 
 export function cleanGroupName(name: string): string {
   // Trailing dots and spaces are dropped by many file systems, so leave them off.
-  return javaTrim(name).replace(/[. \t\n\x0B\f\r]+$/, '');
+  return allCaps(javaTrim(name).replace(/[. \t\n\x0B\f\r]+$/, ''));
+}
+
+/** Group names are always in capitals, whatever was typed ("bali" → "BALI"), so Duplicates can protect them. */
+export function allCaps(name: string): string {
+  return name.toUpperCase();
 }
 
 export interface PlannedRename {

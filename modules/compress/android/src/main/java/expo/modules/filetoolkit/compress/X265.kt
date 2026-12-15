@@ -1,0 +1,66 @@
+package expo.modules.filetoolkit.compress
+
+import android.media.MediaFormat
+import java.nio.ByteBuffer
+
+/** x265 (H.265 / HEVC) through JNI (src/main/cpp/x265_bridge.c). One instance encodes one video. */
+class X265(width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset: String, colorMatrix: Int, fullRange: Boolean) :
+    VideoEncoder {
+    private var handle = nativeOpen(width, height, fpsNum, fpsDen, crf, preset, colorMatrix, fullRange)
+
+    init {
+        check(handle != 0L) { "Couldn't start the H.265 encoder" }
+    }
+
+    /** VPS, SPS and PPS with start codes, back to back: csd-0 of an HEVC track. */
+    override fun trackFormat(width: Int, height: Int): MediaFormat {
+        val headers = nativeHeaders(handle) ?: error("Encoder headers unavailable")
+        return MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
+            setByteBuffer("csd-0", ByteBuffer.wrap(headers))
+        }
+    }
+
+    private val meta = LongArray(3)
+
+    override fun encode(
+        y: ByteBuffer, yOffset: Int, yRowStride: Int,
+        u: ByteBuffer, uOffset: Int, v: ByteBuffer, vOffset: Int, uvRowStride: Int, uvPixelStride: Int,
+        width: Int, height: Int, ptsUs: Long, out: ByteBuffer,
+    ): Packet? {
+        val n = nativeEncode(handle, y, yOffset, yRowStride, u, uOffset, v, vOffset, uvRowStride, uvPixelStride, width, height, ptsUs, out, meta)
+        check(n >= 0) { "H.265 encoding failed" }
+        return if (n == 0) null else Packet(n, meta[0], meta[2] == 1L)
+    }
+
+    override fun flush(out: ByteBuffer): Packet? {
+        val n = nativeFlush(handle, out, meta)
+        check(n >= 0) { "H.265 encoding failed" }
+        return if (n == 0) null else Packet(n, meta[0], meta[2] == 1L)
+    }
+
+    override fun close() {
+        if (handle != 0L) nativeClose(handle)
+        handle = 0L
+    }
+
+    private companion object {
+        init {
+            System.loadLibrary("ftx265")
+        }
+
+        @JvmStatic external fun nativeOpen(
+            width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset: String, colorMatrix: Int, fullRange: Boolean,
+        ): Long
+
+        @JvmStatic external fun nativeHeaders(handle: Long): ByteArray?
+
+        @JvmStatic external fun nativeEncode(
+            handle: Long, y: ByteBuffer, yOffset: Int, yRowStride: Int, u: ByteBuffer, uOffset: Int, v: ByteBuffer, vOffset: Int,
+            uvRowStride: Int, uvPixelStride: Int, width: Int, height: Int, ptsUs: Long, out: ByteBuffer, meta: LongArray,
+        ): Int
+
+        @JvmStatic external fun nativeFlush(handle: Long, out: ByteBuffer, meta: LongArray): Int
+
+        @JvmStatic external fun nativeClose(handle: Long)
+    }
+}
