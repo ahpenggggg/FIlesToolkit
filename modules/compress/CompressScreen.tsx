@@ -211,7 +211,7 @@ export default function CompressScreen() {
         <>
           <Hero
             title="Shrink big videos."
-            body={`Re-encodes videos the way HandBrake does with its default preset at 720p and RF ${HANDBRAKE.rf}, in H.265 (x265) or H.264 (x264). It takes a while, keeps going in the background with a notification, and keeps a result only if it saves at least 10%. Everything runs on your phone.`}
+            body={`Re-encodes videos in H.265 (x265) or H.264 (x264) at RF ${HANDBRAKE.rf}, keeping their resolution and frame rate, so they look like the original at a fraction of the size. It's slow (several minutes per minute of 1080p), keeps going in the background with a notification, and keeps a result only if it saves at least 10%. Everything runs on your phone; very long videos are better done on a computer.`}
           />
           {scope.card}
         </>
@@ -219,7 +219,7 @@ export default function CompressScreen() {
 
       {browsing ? (
         <Card style={{ gap: 12 }}>
-          <SectionLabel>HandBrake settings</SectionLabel>
+          <SectionLabel>High quality</SectionLabel>
           <Segmented
             options={[
               { key: 'h265', label: 'H.265 · smaller' },

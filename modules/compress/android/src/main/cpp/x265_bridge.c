@@ -72,6 +72,8 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X265_nativeOpen(J
   p->fpsDenom = fpsDen;
   p->rc.rateControlMode = X265_RC_CRF;
   p->rc.rfConstant = crf;
+  // Auto-variance AQ biased to dark areas: keeps shadows and smooth skin from banding or smearing.
+  p->rc.aqMode = X265_AQ_AUTO_VARIANCE_BIASED;
   // As with x264: a keyframe at least every 10 s, and no closer than 1 s apart.
   int fps = fpsDen > 0 ? (fpsNum + fpsDen / 2) / fpsDen : 30;
   if (fps < 1) fps = 30;

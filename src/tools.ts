@@ -42,7 +42,7 @@ export const TOOLS: Tool[] = [
     key: 'compress',
     route: '/compress',
     title: 'Compress video',
-    summary: 'Shrink videos with HandBrake settings: 720p, RF 26',
+    summary: 'Shrink videos, keeping resolution and frame rate (RF 24)',
     group: 'Media cleanup',
     icon: 'movie-open-outline',
     tint: { light: '#6A47D1', dark: '#BBA6FF' },

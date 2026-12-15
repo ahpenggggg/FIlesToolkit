@@ -9,9 +9,9 @@ data class Packet(val size: Int, val ptsUs: Long, val keyFrame: Boolean)
 /** The video codecs Compress can write. */
 enum class Codec(val key: String, val label: String) {
     /** x265: about a third to three-fifths smaller than H.264 at the same quality, 2–3× slower. */
-    H265("h265", "H.265 · RF 26"),
+    H265("h265", "H.265 · RF 24"),
     /** x264: plays everywhere. */
-    H264("h264", "H.264 · RF 26");
+    H264("h264", "H.264 · RF 24");
 
     companion object {
         fun of(key: String): Codec = entries.firstOrNull { it.key == key } ?: H265

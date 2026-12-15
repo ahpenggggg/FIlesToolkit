@@ -1,4 +1,4 @@
-// JNI bridge to x264: HandBrake's H.264 encoder, used here with HandBrake's settings.
+// JNI bridge to x264: HandBrake's H.264 encoder.
 // Frames arrive as the decoder's YUV 4:2:0 planes; scaler.h fits them to the output size with Lanczos-3
 // (what HandBrake uses) and x264 encodes them at constant quality.
 #include <jni.h>
@@ -59,6 +59,8 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeOpen(J
   p.i_timebase_den = 1000000;
   p.rc.i_rc_method = X264_RC_CRF;
   p.rc.f_rf_constant = crf;
+  // Auto-variance AQ biased to dark areas: keeps shadows and smooth skin from banding or smearing.
+  p.rc.i_aq_mode = X264_AQ_AUTOVARIANCE_BIASED;
   // HandBrake: a keyframe at least every 10 s, and no closer than 1 s apart.
   int fps = fpsDen > 0 ? (fpsNum + fpsDen / 2) / fpsDen : 30;
   if (fps < 1) fps = 30;
