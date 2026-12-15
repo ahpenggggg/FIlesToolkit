@@ -7,8 +7,10 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 | **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos and, on Android, videos with the same sound (re-encoded, trimmed or cut-down copies; see [how matching works](#duplicates-how-matching-works-android)), plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
 | **Compress video** (Android) | Re-encodes videos with one *High quality* preset (original resolution and frame rate, RF 24, preset medium) in H.265 (x265, default) or H.264 (x264), in the background with a progress notification. |
 | **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash, which it can also **restore** under the files' own names. Anything over 50 MB is listed to check first. |
+| **Huawei cleaner** (Android) | A file explorer for deleting: browse any folder, tick files and folders, delete them for good. The hidden Trash copies HarmonyOS leaves of what was deleted (`..trashed-<expiry>-name.hwbk`) are deleted with them, and a folder's existing copies can be selected in one tap. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
 | **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
+| **Special renamer** | Renames the files in a folder to their release code only: `[TANP-035] [ENGLISH SUBTITLE] … - ROSHY.TV.mp4` → `TANP-035.mp4`, `FC2-PPV-4949997 Half price….mp4` → `FC2-PPV-4949997.mp4`. |
 | **Archives** (Android) | Creates ZIPs from files and folders, with an AES-256 password and/or split into parts; extracts ZIP (incl. split and password), RAR 4/5 (incl. password and multi-part) and 7Z. |
 
 ## Screenshots
@@ -82,11 +84,16 @@ modules/
     CleanerScreen.tsx, ReviewSheet.tsx (check an item over 50 MB), model.ts (kinds, 50 MB rule, rows), engine.ts
     android/             Rules.kt (what can be cleaned), Cleaner.kt (scan, re-check and delete), CleanerModule.kt
                          (+ a FileProvider to open a file in another app)
+  huawei-cleaner/        Huawei cleaner (Android)
+    HuaweiScreen.tsx, model.ts (path bar, protected folders, names), settings.ts, engine.ts
+    android/             Eraser.kt (delete, then sweep the folder for new Trash copies), HuaweiCleanerModule.kt
   folder-rename/         Folder names
     FolderRenameScreen.tsx, naming.ts (target names, conflicts), settings.ts, engine.ts
     android/ ios/        recursive photo/video count per child folder
   file-rename/           File names (TypeScript only)
     FileRenameScreen.tsx, grouping.ts (look-alike name rules), model.ts (groups, numbering), settings.ts
+  code-rename/           Special renamer (TypeScript only)
+    CodeRenameScreen.tsx, model.ts (code in a name, target names)
   archiver/              Archives (Android)
     ArchiverScreen.tsx, useCreateZip.tsx, useExtractArchive.tsx, useArchiveJob.ts, naming.ts, engine.ts
     android/             ZipCreator.kt (zip4j: AES-256, split .z01/.z02/….zip), Extractor.kt (zip4j for ZIP,
@@ -185,6 +192,29 @@ Choose what to look for and tap **Scan**. Every folder on internal storage and S
 - **Over 50 MB:** such items are never selected for you. They are listed first under **Check before cleaning**, locked, and can be selected only after you open them: a folder shows its biggest files, a file opens in another app.
 - **Deleted for good:** cleaned items don't go to Trash. Each one is checked again just before it is deleted, so anything that changed since the scan (a folder that got a file, an app that was reinstalled) is left alone.
 - Inside `Android/` only the leftovers above are touched; inside hidden folders only Trash and unfinished saves. Hidden files are kept, except `.DS_Store`, `._name` and `.swp`. `Android/data` and `Android/obb` can't be read by any app since Android 11.
+
+## Huawei cleaner (Android)
+
+A file explorer for deleting. Start from a storage volume, open folders (Android's back button goes up a folder), tick files and folders, and tap **Delete**. Nothing goes to Trash.
+
+- **Trash copies:** on Huawei phones (EMUI / HarmonyOS), deleting a file can leave a hidden copy, `..trashed-<expiry>-name.hwbk`, in the same folder. It keeps the space taken, and HarmonyOS refuses to delete it as it is. After a folder's chosen files are deleted, the folder is read again and every new copy of a deleted name is renamed to a plain name and deleted (`HuaweiTrash` in `folder-access`, shared with the System cleaner); once more after 0.6 s, for copies that appear late. A deleted folder is emptied completely, copies included, before it is removed.
+- **Copies already there:** a folder holding copies shows how many and their size, with **Select them**.
+- **Show hidden:** hidden files and folders are left out unless turned on (copies are hidden files).
+- **Protected:** a storage volume itself and the `Android` folder (and everything in it) can be opened but not deleted from.
+
+## Special renamer
+
+Choose a folder and tap **Scan**: each file directly inside is renamed to its release code, keeping its extension. Subfolders and hidden files are left alone.
+
+| Name has | Becomes |
+|---|---|
+| `ABC-123`, `abc_123`, `300MIUM-1234` anywhere in it | `ABC-123`, `300MIUM-1234` (letters in capitals) |
+| `FC2-PPV-1234567`, `fc2ppv_1234567`, `FC2 1234567` | `FC2-PPV-1234567` |
+| no separator: `ssis00123`, `ABC123` | `SSIS-123`, `ABC-123` (padding zeros dropped) |
+| a part right after the code: `ABC-123 cd2`, `-part2`, `_pt2` | `ABC-123-CD2` |
+| camera names (`IMG_1234`, `DSC_0001`, `VID_…`, `PXL_…`) or no code | left as it is |
+
+When two files get the same code, or the name is taken, the later one gets ` (2)`, ` (3)` …; a file already named after its code keeps its name. Tap a file to leave it out.
 
 ## Folder names
 

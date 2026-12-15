@@ -1,0 +1,10 @@
+{
+  "name": "filetoolkit-huawei-cleaner",
+  "version": "1.0.0",
+  "description": "FileToolkit Huawei cleaner: a file explorer for deleting, which also deletes the Trash copies HarmonyOS leaves",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "author": "JP",
+  "homepage": "https://github.com/ahpenggggg"
+}

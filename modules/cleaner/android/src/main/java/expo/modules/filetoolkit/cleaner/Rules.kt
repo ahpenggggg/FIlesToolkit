@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import expo.modules.filetoolkit.folderaccess.HuaweiTrash
 import java.io.File
 import java.nio.file.Files
 
@@ -72,7 +73,7 @@ object Rules {
      * MediaStore's stand-ins: ".trashed-<expiry>-name" and ".pending-<expiry>-name", expiry in seconds.
      * Huawei (EMUI / HarmonyOS) writes its own: "..trashed-<expiry>-name.hwbk".
      */
-    private val EXPIRING = Regex("""^\.\.?(pending|trashed)-(\d+)-.+""")
+    private val EXPIRING = HuaweiTrash.EXPIRING
 
     private val PACKAGE = Regex("""^[A-Za-z]\w*(\.[A-Za-z]\w*)+$""")
 
@@ -83,18 +84,10 @@ object Rules {
     )
 
     /** Huawei's Trash backup ("..trashed-<expiry>-name.hwbk"): HarmonyOS won't delete it, but will rename it. */
-    fun isHuaweiTrash(name: String) = name.endsWith(".hwbk") && EXPIRING.matches(name)
+    fun isHuaweiTrash(name: String) = HuaweiTrash.isCopy(name)
 
-    private val TRASHED = Regex("""^\.\.?trashed-\d+-(.+)$""")
-
-    /**
-     * The name a file in Trash had before: ".trashed-<expiry>-IMG_1.jpg" (Android) and
-     * "..trashed-<expiry>-IMG_1.jpg.hwbk" (Huawei) were both IMG_1.jpg. Null when [name] isn't a Trash name.
-     */
-    fun originalName(name: String): String? {
-        val base = TRASHED.matchEntire(name)?.groupValues?.get(1) ?: return null
-        return base.removeSuffix(".hwbk").takeIf { it.isNotEmpty() && it != "." && it != ".." }
-    }
+    /** The name a file in Trash had before (see HuaweiTrash.originalName). */
+    fun originalName(name: String): String? = HuaweiTrash.originalName(name)
 
     /** Apps' own folders: only their leftovers (ORPHAN_APP) are ever touched in here. */
     fun isAppArea(rel: String) = rel == "Android" || rel.startsWith("Android/")

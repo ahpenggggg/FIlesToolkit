@@ -22,7 +22,7 @@ export interface Tool {
   platforms?: ('android' | 'ios')[];
 }
 
-export type ToolKey = 'duplicates' | 'compress' | 'cleaner' | 'folders' | 'files' | 'archives';
+export type ToolKey = 'duplicates' | 'compress' | 'cleaner' | 'huawei' | 'folders' | 'files' | 'codes' | 'archives';
 
 /** Tool groups, in home screen order: tools of a group sit together. */
 export const TOOL_GROUPS = ['Media cleanup', 'Storage cleanup', 'Organize', 'Archive'] as const;
@@ -59,6 +59,16 @@ export const TOOLS: Tool[] = [
     platforms: ['android'],
   },
   {
+    key: 'huawei',
+    route: '/huawei',
+    title: 'Huawei cleaner',
+    summary: 'Browse folders and delete for good, Huawei Trash copies included',
+    group: 'Storage cleanup',
+    icon: 'folder-remove-outline',
+    tint: { light: '#B3261E', dark: '#FF9A8F' },
+    platforms: ['android'],
+  },
+  {
     key: 'folders',
     route: '/folders',
     title: 'Folder names',
@@ -75,6 +85,15 @@ export const TOOLS: Tool[] = [
     group: 'Organize',
     icon: 'file-document-edit-outline',
     tint: { light: '#0A7D73', dark: '#57D9CB' },
+  },
+  {
+    key: 'codes',
+    route: '/codes',
+    title: 'Special renamer',
+    summary: 'Rename videos to their code only: ABC-123, FC2-PPV-1234567',
+    group: 'Organize',
+    icon: 'barcode',
+    tint: { light: '#9C3D8F', dark: '#F29BE4' },
   },
   {
     key: 'archives',

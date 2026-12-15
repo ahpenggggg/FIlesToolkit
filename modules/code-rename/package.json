@@ -1,0 +1,10 @@
+{
+  "name": "filetoolkit-code-rename",
+  "version": "1.0.0",
+  "description": "FileToolkit Special renamer: rename video files to their release code only (ABC-123, FC2-PPV-1234567)",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "author": "JP",
+  "homepage": "https://github.com/ahpenggggg"
+}

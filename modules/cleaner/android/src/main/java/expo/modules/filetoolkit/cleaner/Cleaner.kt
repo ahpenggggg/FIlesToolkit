@@ -1,6 +1,7 @@
 package expo.modules.filetoolkit.cleaner
 
 import android.content.Context
+import expo.modules.filetoolkit.folderaccess.HuaweiTrash
 import expo.modules.filetoolkit.folderaccess.Storage
 import java.io.File
 
@@ -217,30 +218,17 @@ class Cleaner(private val ctx: Context, private val check: () -> Unit) {
     /** Set when a renamed Huawei backup could be neither deleted nor given its name back. */
     private var stranded = false
 
-    /**
-     * Deletes one file or empty folder. HarmonyOS refuses to delete its Trash backups ("..trashed-…-name.jpg.hwbk")
-     * but lets them be renamed, and once renamed they delete like any file. The new name is a plain one, not
-     * another "..trashed-" name HarmonyOS might still guard, and the delete is tried a few times because it can
-     * fail right after the rename. If it still fails, the file gets its own name back.
-     */
-    private fun delete(file: File): Boolean {
-        if (file.delete()) return true
-        if (!file.isFile || !Rules.isHuaweiTrash(file.name)) return false
-        val dir = file.parentFile ?: return false
-        val plain = File(dir, ".ftdelete-${System.nanoTime()}")
-        if (!file.renameTo(plain)) return false
-        for (pause in DELETE_PAUSES_MS) {
-            if (plain.delete() || !plain.exists()) return true
-            Thread.sleep(pause)
+    /** Deletes one file or empty folder; Huawei's Trash copies are renamed first (see HuaweiTrash.delete). */
+    private fun delete(file: File): Boolean = when (HuaweiTrash.delete(file)) {
+        HuaweiTrash.Result.DELETED -> true
+        HuaweiTrash.Result.KEPT -> false
+        HuaweiTrash.Result.STRANDED -> {
+            stranded = true
+            false
         }
-        if (plain.delete() || !plain.exists()) return true
-        if (!plain.renameTo(file)) stranded = true
-        return false
     }
 
     private companion object {
-        /** Waits between delete attempts of a renamed Huawei backup. */
-        val DELETE_PAUSES_MS = longArrayOf(50, 150, 300)
         /** Wait before the second pass over Huawei backups that didn't go the first time. */
         const val RETRY_PAUSE_MS = 1000L
     }
