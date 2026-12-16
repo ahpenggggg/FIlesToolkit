@@ -43,7 +43,8 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeOpen(J
                                                                                jfloat crf, jstring preset,
                                                                                jstring profile, jint level,
                                                                                jint colorMatrix, jboolean fullRange,
-                                                                               jint toneMapFrom, jboolean sourceFullRange) {
+                                                                               jint toneMapFrom, jboolean sourceFullRange,
+                                                                               jint sarWidth, jint sarHeight) {
   x264_param_t p;
   const char *presetName = (*env)->GetStringUTFChars(env, preset, NULL);
   int bad = x264_param_default_preset(&p, presetName, NULL);
@@ -83,6 +84,10 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeOpen(J
     p.vui.i_colmatrix = 6;
   }
   p.vui.b_fullrange = fullRange ? 1 : 0;
+  if (sarWidth > 0 && sarHeight > 0 && sarWidth != sarHeight) {  // non-square pixels
+    p.vui.i_sar_width = sarWidth;
+    p.vui.i_sar_height = sarHeight;
+  }
 
   const char *profileName = (*env)->GetStringUTFChars(env, profile, NULL);
   bad = x264_param_apply_profile(&p, profileName);

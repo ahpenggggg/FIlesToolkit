@@ -55,12 +55,13 @@ static void encoder_free(Encoder *e) {
  * [colorMatrix]: 0 unknown, 1 BT.709, 2 BT.601, 3 BT.2020. [transfer]: the output's transfer, 0 for SDR, 16 PQ or
  * 18 HLG (10-bit only). [toneMapFrom]: the source's HDR transfer (16 / 18) when HDR is turned into 8-bit SDR, else 0;
  * [sourceFullRange] is the source's range for it. [masterDisplay] ("G(x,y)B(x,y)R(x,y)WP(x,y)L(max,min)") and
- * [maxCll] / [maxFall] are the HDR10 metadata to carry over, when known.
+ * [maxCll] / [maxFall] are the HDR10 metadata to carry over, when known. [sarWidth]:[sarHeight] is the pixel aspect
+ * ratio, 1:1 for square pixels.
  */
 JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X265_nativeOpen(
     JNIEnv *env, jclass cls, jint width, jint height, jint fpsNum, jint fpsDen, jfloat crf, jstring preset, jint colorMatrix,
     jboolean fullRange, jint bitDepth, jint transfer, jint toneMapFrom, jboolean sourceFullRange, jstring masterDisplay,
-    jint maxCll, jint maxFall) {
+    jint maxCll, jint maxFall, jint sarWidth, jint sarHeight) {
   Encoder *e = calloc(1, sizeof(Encoder));
   if (!e) return 0;
   e->bitDepth = bitDepth == 10 ? 10 : 8;
@@ -108,6 +109,11 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X265_nativeOpen(
     p->vui.colorPrimaries = c;
     p->vui.transferCharacteristics = colorMatrix == 3 ? (transfer ? transfer : 14) : c;
     p->vui.matrixCoeffs = c;
+  }
+  if (sarWidth > 0 && sarHeight > 0 && sarWidth != sarHeight) {  // non-square pixels
+    p->vui.aspectRatioIdc = X265_EXTENDED_SAR;
+    p->vui.sarWidth = sarWidth;
+    p->vui.sarHeight = sarHeight;
   }
   if (fullRange) {
     p->vui.bEnableVideoSignalTypePresentFlag = 1;
