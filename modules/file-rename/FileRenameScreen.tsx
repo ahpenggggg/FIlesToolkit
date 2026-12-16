@@ -5,7 +5,6 @@ import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
 import {
   ActionButton,
-  Button,
   Card,
   Divider,
   FastList,
@@ -196,10 +195,7 @@ export default function FileRenameScreen() {
         ]}
       />
 
-      <SectionLabel
-        style={{ marginTop: 10 }}
-        right={data && !tool.busy && !tool.blocked ? <Button label="Rescan" icon="refresh" variant="ghost" size="sm" onPress={tool.scan} /> : null}
-      >
+      <SectionLabel style={{ marginTop: 10 }}>
         Groups
       </SectionLabel>
       {notice ? <Notice message={notice} /> : null}
@@ -213,6 +209,7 @@ export default function FileRenameScreen() {
     <ToolScreen
       tool="files"
       scroll={false}
+      rescan={data && !tool.blocked ? { onPress: tool.scan, disabled: tool.busy } : undefined}
       action={<ActionButton action={action} />}
       top={
         showGroups && totalFiles > 0 ? (

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { Alert, Keyboard, StyleSheet, View } from 'react-native';
 import { plural } from '@/lib/format';
 import { usePersistentState } from '@/lib/settings';
-import { ActionButton, Button, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, type Action } from '@/ui';
+import { ActionButton, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, type Action } from '@/ui';
 import { cleanNameInput, useFolderTool } from '../folder-access';
 import { FolderRename } from './engine';
 import { EXAMPLE_BASE, currentPrefix, isUnchanged, planFolderNames, willRename, withPrefix, type FolderScan, type PlannedFolder } from './naming';
@@ -133,10 +133,7 @@ export default function FolderRenameScreen() {
         ]}
       />
 
-      <SectionLabel
-        style={{ marginTop: 10 }}
-        right={scan && !tool.busy && !tool.blocked ? <Button label="Rescan" icon="refresh" variant="ghost" size="sm" onPress={tool.scan} /> : null}
-      >
+      <SectionLabel style={{ marginTop: 10 }}>
         Preview
       </SectionLabel>
       {notice ? <Notice message={notice.text} tone={notice.warn ? 'warn' : 'neutral'} /> : null}
@@ -145,7 +142,12 @@ export default function FolderRenameScreen() {
   );
 
   return (
-    <ToolScreen tool="folders" scroll={false} action={<ActionButton action={action} />}>
+    <ToolScreen
+      tool="folders"
+      scroll={false}
+      rescan={scan && !tool.blocked ? { onPress: tool.scan, disabled: tool.busy } : undefined}
+      action={<ActionButton action={action} />}
+    >
       <FastList
         data={showList ? planned! : EMPTY}
         keyExtractor={(e) => e.uri}

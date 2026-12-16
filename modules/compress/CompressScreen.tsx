@@ -305,6 +305,7 @@ export default function CompressScreen() {
     <ToolScreen
       tool="compress"
       scroll={false}
+      rescan={listed && phase === 'browse' ? { onPress: listVideos, disabled: videos == null } : undefined}
       action={
         phase === 'browse' ? (
           <ActionButton action={browseAction} />

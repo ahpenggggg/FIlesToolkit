@@ -180,9 +180,9 @@ export default function CleanerScreen() {
   if (phase === 'results') {
     if (items.length === 0) {
       return (
-        <ToolScreen tool="cleaner" scroll={false}>
+        <ToolScreen tool="cleaner" scroll={false} rescan={{ onPress: scan }}>
           <EmptyState icon="check-decagram-outline" title="Nothing to clean" body="No leftover, stuck or empty files were found.">
-            <Button label="New scan" icon="refresh" onPress={() => setPhase('setup')} style={{ marginTop: 16, alignSelf: 'stretch' }} />
+            <Button label="Scan options" icon="tune-variant" onPress={() => setPhase('setup')} style={{ marginTop: 16, alignSelf: 'stretch' }} />
           </EmptyState>
         </ToolScreen>
       );
@@ -192,6 +192,7 @@ export default function CleanerScreen() {
       <ToolScreen
         tool="cleaner"
         scroll={false}
+        rescan={{ onPress: scan, disabled: cleaning }}
         action={
           <View style={styles.actions}>
             {restorable.length > 0 ? (
@@ -248,7 +249,7 @@ export default function CleanerScreen() {
                 />
                 <Button label="Clear" icon="selection-off" variant="secondary" size="sm" disabled={cleaning} onPress={() => setSelected(new Set())} />
                 <View style={{ flex: 1 }} />
-                <Button label="New scan" icon="refresh" variant="ghost" size="sm" disabled={cleaning} onPress={() => setPhase('setup')} />
+                <Button label="Scan options" icon="tune-variant" variant="ghost" size="sm" disabled={cleaning} onPress={() => setPhase('setup')} />
               </View>
             </View>
           }
