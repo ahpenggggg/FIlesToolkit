@@ -6,19 +6,33 @@
 # x265 is GPL-2.0-or-later: an APK that includes it must be distributed under GPL terms.
 set -euo pipefail
 ORIG=$(cd "$1" && pwd)/source
-# x265 builds its Arm64 .S files with a bare compiler call that leaves out the NDK's --target, so it would
-# assemble for the host. Patch a copy of the source to pass the toolchain's target along.
+# Three patches, on a copy of the source:
+# 1. x265 builds its Arm64 .S files with a bare compiler call that leaves out the NDK's --target, so it would
+#    assemble for the host: pass the toolchain's target along.
+# 2. Run-time CPU detection is only allowed for "Linux|Darwin|Windows", and the NDK's system name is "Android", so
+#    only plain Neon got built. Android is Linux (getauxval), so allow it: the Neon DotProd, I8MM, SVE and SVE2 code
+#    is built too and each phone uses the best it has.
+# 3. x265's worker threads lower their own priority (nice 10). On phones the scheduler then keeps them on the small
+#    cores and never raises the big cores' clock, so encoding ran at a fraction of the phone's speed. Leave the
+#    priority alone.
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cp -R "$ORIG" "$WORK/source"
 SRC=$WORK/source
-python3 - "$SRC/CMakeLists.txt" <<'PY'
+python3 - "$SRC" <<'PY'
 import sys
-p = sys.argv[1]; s = open(p).read()
+src = sys.argv[1]
+
+def patch(path, old, new):
+    p = f"{src}/{path}"
+    s = open(p).read()
+    assert old in s, f"x265 {path} changed: update the patch in build.sh"
+    open(p, "w").write(s.replace(old, new, 1))
+
 a = "        list(APPEND ARM_ARGS -DPIC -fPIC)\n"
-assert a in s, "x265 CMakeLists changed: update the patch in build.sh"
-s = s.replace(a, a + "        if(CMAKE_CXX_COMPILER_TARGET)\n            list(APPEND ARM_ARGS --target=${CMAKE_CXX_COMPILER_TARGET})\n        endif()\n", 1)
-open(p, "w").write(s)
+patch("CMakeLists.txt", a, a + "        if(CMAKE_CXX_COMPILER_TARGET)\n            list(APPEND ARM_ARGS --target=${CMAKE_CXX_COMPILER_TARGET})\n        endif()\n")
+patch("CMakeLists.txt", 'if(NOT CMAKE_SYSTEM_NAME MATCHES "Linux|Darwin|Windows")', 'if(NOT CMAKE_SYSTEM_NAME MATCHES "Linux|Android|Darwin|Windows")')
+patch("common/threadpool.cpp", "    __attribute__((unused)) int val = nice(10);\n", "")
 PY
 NDK=${2:-$HOME/Library/Android/sdk/ndk/27.1.12297006}
 OUT=$(cd "$(dirname "$0")" && pwd)
