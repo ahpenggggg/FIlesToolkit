@@ -79,10 +79,16 @@ export function ToolScreen({
   action,
   top,
   scroll = true,
+  rescan,
 }: {
   tool: ToolKey;
   children: ReactNode;
   action?: ReactNode;
+  /**
+   * Reads the tool's files again, from a Rescan button in the header: every tool that scans has one, in the same
+   * place. Leave out while there is nothing to read again. Disabled while the tool is busy or another tool's task runs.
+   */
+  rescan?: { onPress: () => void; disabled?: boolean };
   /** Stays put under the header while the content scrolls, e.g. a search field. */
   top?: ReactNode;
   scroll?: boolean;
@@ -93,7 +99,10 @@ export function ToolScreen({
   return (
     // The window doesn't resize for the keyboard (edge-to-edge), so lift the content above it.
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
-      <ToolHeader tool={tool} />
+      <ToolHeader
+        tool={tool}
+        right={rescan ? <Button label="Rescan" icon="refresh" variant="ghost" size="sm" disabled={rescan.disabled || blocking != null} onPress={rescan.onPress} /> : undefined}
+      />
       {top}
       {scroll ? (
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">

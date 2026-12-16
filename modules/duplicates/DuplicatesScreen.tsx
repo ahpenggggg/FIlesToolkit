@@ -156,9 +156,9 @@ export default function DuplicatesScreen() {
   if (phase === 'results') {
     if (groups.length === 0) {
       return (
-        <ToolScreen tool="duplicates" scroll={false}>
+        <ToolScreen tool="duplicates" scroll={false} rescan={{ onPress: scan }}>
           <EmptyState icon="check-decagram-outline" title="All clean" body={`No items at or above ${settings.threshold}% similarity.`}>
-            <Button label="New scan" icon="refresh" onPress={() => setPhase('setup')} style={{ marginTop: 16, alignSelf: 'stretch' }} />
+            <Button label="Scan options" icon="tune-variant" onPress={() => setPhase('setup')} style={{ marginTop: 16, alignSelf: 'stretch' }} />
           </EmptyState>
         </ToolScreen>
       );
@@ -167,6 +167,7 @@ export default function DuplicatesScreen() {
       <ToolScreen
         tool="duplicates"
         scroll={false}
+        rescan={{ onPress: scan, disabled: deleting }}
         action={
           <Button
             label={`Move ${selected.size} to ${trashName()} · ${bytes(selectedBytes)}`}
@@ -199,7 +200,7 @@ export default function DuplicatesScreen() {
                 <Button label="Auto-select" icon="auto-fix" variant="secondary" size="sm" onPress={() => setSelected(defaultSelection(groups))} />
                 <Button label="Clear" icon="selection-off" variant="secondary" size="sm" onPress={() => setSelected(new Set())} />
                 <View style={{ flex: 1 }} />
-                <Button label="New scan" icon="refresh" variant="ghost" size="sm" onPress={() => setPhase('setup')} />
+                <Button label="Scan options" icon="tune-variant" variant="ghost" size="sm" onPress={() => setPhase('setup')} />
               </View>
             </View>
           }
