@@ -8,10 +8,26 @@ export function levelFor(effort: Effort): number {
   return effort === 'thorough' ? 4 : 2;
 }
 
+/** JPEGs whose long edge is over this many pixels may be downscaled to it… */
+export const MAX_EDGE = 2560;
+/** …and saved again at this quality (mozjpeg, the original's chroma subsampling). */
+export const JPEG_QUALITY = 92;
+
+/**
+ * The size a JPEG would be downscaled to, or null when it stays as it is. From the size the media library recorded,
+ * so an estimate: the optimiser reads the file itself, and keeps a photo as it is when downscaling saves little.
+ */
+export function downscaleTarget(v: { format: string; width: number; height: number }): { width: number; height: number } | null {
+  const long = Math.max(v.width, v.height);
+  if (v.format !== 'jpeg' || long <= MAX_EDGE) return null;
+  const side = (n: number) => Math.max(1, Math.round((n * MAX_EDGE) / long));
+  return v.width >= v.height ? { width: MAX_EDGE, height: side(v.height) } : { width: side(v.width), height: MAX_EDGE };
+}
+
 export type JobStatus =
   | { kind: 'pending' }
   | { kind: 'working' }
-  | { kind: 'done'; newSize: number }
+  | { kind: 'done'; newSize: number; resized?: { width: number; height: number } }
   | { kind: 'skipped' | 'failed'; reason: string };
 
 /** Counts and bytes saved over the images run, for the summary. */

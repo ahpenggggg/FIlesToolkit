@@ -32,7 +32,7 @@ import {
 import { ensureAllFilesAccess } from '../folder-access';
 import { useMediaScope } from '../media-library';
 import { ImageCompressor, type ImageAsset } from './engine';
-import { MIN_IMAGE_BYTES, levelFor, tally, type JobStatus } from './model';
+import { JPEG_QUALITY, MAX_EDGE, MIN_IMAGE_BYTES, downscaleTarget, levelFor, tally, type JobStatus } from './model';
 import { DEFAULT_IMAGE_COMPRESS_SETTINGS, type ImageCompressSettings } from './settings';
 
 type Phase = 'browse' | 'running' | 'done';
@@ -96,7 +96,9 @@ export default function ImageCompressScreen() {
   useEffect(() => {
     const sub = ImageCompressor.addListener('onImageResult', (r) => {
       const st: JobStatus =
-        r.status === 'optimized' ? { kind: 'done', newSize: r.newSize } : { kind: r.status, reason: r.reason };
+        r.status === 'optimized'
+          ? { kind: 'done', newSize: r.newSize, resized: r.width && r.height ? { width: r.width, height: r.height } : undefined }
+          : { kind: r.status, reason: r.reason };
       setStatus((s) => ({ ...s, [r.id]: st }));
     });
     return () => sub.remove();
@@ -118,12 +120,41 @@ export default function ImageCompressScreen() {
     // Rewriting the files in place needs all files access.
     if (!ensureAllFilesAccess()) return;
     const run = chosen;
+    const { shrinkLarge, stripMetadata, keepHdr } = settings;
+    // Anything beyond lossless is said plainly first: the originals are replaced and can't be had back.
+    const big = shrinkLarge ? run.filter((v) => downscaleTarget(v) != null).length : 0;
+    const changes = [
+      big > 0 ? `About ${plural(big, 'photo')} over ${MAX_EDGE} px will be resized to ${MAX_EDGE} px on the long side and saved again at quality ${JPEG_QUALITY}. Detail finer than the new size is lost.` : null,
+      stripMetadata ? 'Location, camera details, comments and thumbnails will be removed (the date taken, orientation and colour profile stay).' : null,
+      !keepHdr ? 'HDR gain maps will be removed: HDR photos will show as standard ones.' : null,
+    ].filter((x): x is string => x != null);
+    if (changes.length > 0) {
+      const ok = await new Promise<boolean>((resolve) =>
+        Alert.alert(
+          'Replace the originals?',
+          `${changes.join('\n\n')}\n\nThe files are changed in place and can't be restored.`,
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Compress', style: 'destructive', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        ),
+      );
+      if (!ok) return;
+    }
     setBatch(run);
     setStatus(Object.fromEntries(run.map((v) => [v.id, { kind: 'working' } as JobStatus])));
     setPhase('running');
     await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
     try {
-      await ImageCompressor.optimize({ ids: run.map((v) => v.id), level: levelFor(settings.effort) });
+      await ImageCompressor.optimize({
+        ids: run.map((v) => v.id),
+        level: levelFor(settings.effort),
+        maxEdge: shrinkLarge ? MAX_EDGE : 0,
+        quality: JPEG_QUALITY,
+        stripMetadata,
+        keepHdr,
+      });
     } catch (e) {
       if (!isCancelled(e)) Alert.alert('Stopped', errorMessage(e));
     } finally {
@@ -148,7 +179,7 @@ export default function ImageCompressScreen() {
         <>
           <Hero
             title="Shrink images, losslessly."
-            body="Rewrites PNG and JPEG files more efficiently: every pixel stays exactly the same, and so do the date, location, colour profile and other details. PNGs often get 10–40% smaller, photos 5–15%. Each result is checked against the original before it replaces it, in place, keeping its name and date."
+            body={`Rewrites PNG and JPEG files more efficiently: every pixel stays exactly the same, and so do the date, location, colour profile and other details. PNGs often get 10–40% smaller, photos 5–15%. Each result is checked against the original before it replaces it, in place, keeping its name and date. Optionally, photos over ${MAX_EDGE} px can be resized and metadata removed.`}
           />
           {scope.card}
           <Card style={{ gap: 12 }}>
@@ -189,6 +220,36 @@ export default function ImageCompressScreen() {
                 ? 'Tries more ways to pack each PNG: a few percent smaller, several times slower.'
                 : "oxipng's default: most of the savings, quickly."}
             </Txt>
+          </Card>
+          <Card style={{ gap: 12 }}>
+            <SectionLabel>Changes</SectionLabel>
+            <ToggleRow
+              label={`Resize photos over ${MAX_EDGE} px`}
+              icon="resize"
+              subtitle={`JPEGs bigger than ${MAX_EDGE} px on the long side are resized to it and saved at quality ${JPEG_QUALITY}, the same colours and subsampling. Not lossless. Photos already saved at low quality are only shrunk losslessly.`}
+              value={settings.shrinkLarge}
+              onChange={(shrinkLarge) => setSettings((s) => ({ ...s, shrinkLarge }))}
+            />
+            <Divider />
+            <ToggleRow
+              label="Strip metadata"
+              icon="tag-off-outline"
+              subtitle="Removes location, camera and lens details, comments, editing history and embedded thumbnails. Keeps the date taken, orientation, colour profile and HDR. Pixels stay the same."
+              value={settings.stripMetadata}
+              onChange={(stripMetadata) => setSettings((s) => ({ ...s, stripMetadata }))}
+            />
+            <Divider />
+            <ToggleRow
+              label="Keep HDR"
+              icon="brightness-7"
+              subtitle={
+                settings.keepHdr
+                  ? 'iPhone and Ultra HDR photos keep their gain map, so they still light up on HDR screens.'
+                  : 'Gain maps are removed: HDR photos show as standard ones, a little smaller. Depth maps and previews stay.'
+              }
+              value={settings.keepHdr}
+              onChange={(keepHdr) => setSettings((s) => ({ ...s, keepHdr }))}
+            />
           </Card>
         </>
       ) : null}
@@ -298,7 +359,14 @@ export default function ImageCompressScreen() {
           )
         }
         renderItem={({ item }) => (
-          <ImageRow v={item} status={status[item.id] ?? PENDING} selected={selected.has(item.id)} editable={browsing} onToggle={toggle} />
+          <ImageRow
+            v={item}
+            status={status[item.id] ?? PENDING}
+            selected={selected.has(item.id)}
+            editable={browsing}
+            shrinkTo={browsing && settings.shrinkLarge ? sizeLabel(downscaleTarget(item)) : null}
+            onToggle={toggle}
+          />
         )}
       />
     </ToolScreen>
@@ -347,6 +415,7 @@ function BatchPanel(p: {
 }
 
 const PENDING: JobStatus = { kind: 'pending' };
+const sizeLabel = (s: { width: number; height: number } | null | undefined) => (s ? `${s.width}×${s.height}` : null);
 const Gap = () => <View style={{ height: 8 }} />;
 
 const ImageRow = memo(function ImageRow({
@@ -354,12 +423,15 @@ const ImageRow = memo(function ImageRow({
   status,
   selected,
   editable,
+  shrinkTo,
   onToggle,
 }: {
   v: ImageAsset;
   status: JobStatus;
   selected: boolean;
   editable: boolean;
+  /** "W×H" when it is to be resized. */
+  shrinkTo: string | null;
   onToggle: (id: string) => void;
 }) {
   const c = usePalette();
@@ -380,6 +452,11 @@ const ImageRow = memo(function ImageRow({
         <Txt v="caption" color={c.muted} numberOfLines={1}>
           {[bytes(v.size), v.format.toUpperCase(), v.width > 0 ? `${v.width}×${v.height}` : null, v.folder].filter(Boolean).join(' · ')}
         </Txt>
+        {shrinkTo != null && status.kind === 'pending' ? (
+          <Txt v="caption" color={c.warn} numberOfLines={1}>
+            {`Will be resized to ${shrinkTo}`}
+          </Txt>
+        ) : null}
         <StatusLine v={v} status={status} />
       </View>
     </Pressable>
@@ -400,7 +477,7 @@ function StatusLine({ v, status }: { v: ImageAsset; status: JobStatus }) {
     case 'done':
       return (
         <Txt v="caption" color={c.good} style={{ fontWeight: '700' }}>
-          {`→ ${bytes(status.newSize)} (−${percentSaved(v.size, status.newSize)}%) · identical pixels`}
+          {`→ ${bytes(status.newSize)} (−${percentSaved(v.size, status.newSize)}%) · ${status.resized ? `resized to ${sizeLabel(status.resized)}` : 'identical pixels'}`}
         </Txt>
       );
     case 'skipped':

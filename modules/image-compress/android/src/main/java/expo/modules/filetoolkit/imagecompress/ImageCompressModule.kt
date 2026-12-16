@@ -40,11 +40,19 @@ class OptimizeOptions : Record {
     @Field val ids: List<String> = emptyList()
     /** oxipng's preset for PNGs: 2 (oxipng's default) or more for a slower, more thorough search. */
     @Field val level: Int = 2
+    /** JPEGs whose long edge is over this are downscaled to it and saved again at [quality]; 0 = never. */
+    @Field val maxEdge: Int = 0
+    @Field val quality: Int = 92
+    /** Keep only the date and what affects how the picture shows. */
+    @Field val stripMetadata: Boolean = false
+    /** Keep HDR gain maps (iPhone, Ultra HDR). */
+    @Field val keepHdr: Boolean = true
 }
 
 /**
- * Compress images: lists PNG and JPEG files and shrinks them losslessly in place (same pixels, same metadata, same
- * name and date). Writing to the files needs all files access.
+ * Compress images: lists PNG and JPEG files and shrinks them in place (same name and date): losslessly (same pixels,
+ * same metadata), or, when asked, JPEGs over a size are downscaled, metadata is stripped and HDR gain maps dropped.
+ * Writing to the files needs all files access.
  */
 class ImageCompressModule : Module() {
 
@@ -91,6 +99,9 @@ class ImageCompressModule : Module() {
     private suspend fun optimizeAll(o: OptimizeOptions): Map<String, Any?> {
         val root = File(ctx.cacheDir, "image-compress").apply { deleteRecursively(); mkdirs() }
         val slot = AtomicInteger()
+        val settings = Optimizer.Settings(o.level, o.maxEdge, o.quality, o.stripMetadata, o.keepHdr)
+        // Asked-for changes (metadata, HDR) are worth any saving; a purely lossless one must be worth the rewrite.
+        val anySaving = o.stripMetadata || !o.keepHdr
         // PNGs use every core already (oxipng is multi-threaded); JPEGs are single-threaded, so a few run at once.
         val gate = Semaphore(maxOf(1, minOf(4, Runtime.getRuntime().availableProcessors() / 2)))
         try {
@@ -101,7 +112,7 @@ class ImageCompressModule : Module() {
                             ensureActive()
                             val dir = File(root, slot.incrementAndGet().toString()).apply { mkdirs() }
                             val result = try {
-                                optimizeOne(id, o.level, dir)
+                                optimizeOne(id, settings, anySaving, dir)
                             } finally {
                                 dir.deleteRecursively()
                             }
@@ -116,7 +127,7 @@ class ImageCompressModule : Module() {
         return mapOf("count" to o.ids.size)
     }
 
-    private fun optimizeOne(id: String, level: Int, dir: File): Map<String, Any?> {
+    private fun optimizeOne(id: String, settings: Optimizer.Settings, anySaving: Boolean, dir: File): Map<String, Any?> {
         val item = MediaRegistry.item(id) ?: return failed("Not found — rescan")
         val file = File(item.dir, item.name)
         if (!file.isFile) return failed("The file is gone — rescan")
@@ -124,15 +135,16 @@ class ImageCompressModule : Module() {
         if (!file.canWrite()) return failed("Can't write to it: allow all files access")
         val before = file.length()
         val out = File(dir, "out")
-        try {
-            Optimizer.optimize(format, file, out, level)
+        val resized = try {
+            Optimizer.optimize(format, file, out, settings)
         } catch (e: IOException) {
             return failed(e.message ?: "Couldn't optimise it")
         }
         val after = out.length()
         val saved = before - after
         if (after == 0L) return failed("The optimiser wrote nothing")
-        if (saved < minSavingFor(before)) {
+        val enough = if (resized != null || anySaving) saved > 0 else saved >= minSavingFor(before)
+        if (!enough) {
             return skipped(if (saved <= 0) "Already as small as it gets" else "Only ${kb(saved)} smaller, not worth rewriting")
         }
         // The file may have changed while it was being read.
@@ -143,7 +155,8 @@ class ImageCompressModule : Module() {
             return failed(e.message ?: "Couldn't write the file")
         }
         MediaScannerConnection.scanFile(ctx, arrayOf(file.absolutePath), arrayOf(format.mime), null)
-        return mapOf("status" to "optimized", "newSize" to after.toDouble())
+        return mapOf("status" to "optimized", "newSize" to after.toDouble()) +
+            (resized?.let { mapOf("width" to it.width, "height" to it.height) } ?: emptyMap())
     }
 
     /**
