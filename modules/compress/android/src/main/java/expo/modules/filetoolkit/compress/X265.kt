@@ -10,10 +10,13 @@ import java.nio.ByteBuffer
 class X265(
     width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset: String, colorMatrix: Int, fullRange: Boolean,
     hdr: Hdr10? = null, toneMapFrom: Int = 0, sourceFullRange: Boolean = false,
+    /** The pixel aspect ratio (1:1 square), written to the stream so players show the right shape. */
+    sarWidth: Int = 1, sarHeight: Int = 1,
 ) : VideoEncoder {
     private var handle = nativeOpen(
         width, height, fpsNum, fpsDen, crf, preset, colorMatrix, fullRange,
         if (hdr != null) 10 else 8, hdr?.transfer ?: 0, toneMapFrom, sourceFullRange, hdr?.masterDisplay, hdr?.maxCll ?: 0, hdr?.maxFall ?: 0,
+        sarWidth, sarHeight,
     )
 
     init {
@@ -59,6 +62,7 @@ class X265(
         @JvmStatic external fun nativeOpen(
             width: Int, height: Int, fpsNum: Int, fpsDen: Int, crf: Float, preset: String, colorMatrix: Int, fullRange: Boolean,
             bitDepth: Int, transfer: Int, toneMapFrom: Int, sourceFullRange: Boolean, masterDisplay: String?, maxCll: Int, maxFall: Int,
+            sarWidth: Int, sarHeight: Int,
         ): Long
 
         @JvmStatic external fun nativeHeaders(handle: Long): ByteArray?

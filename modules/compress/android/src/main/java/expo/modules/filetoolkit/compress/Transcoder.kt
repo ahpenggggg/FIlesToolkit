@@ -100,10 +100,22 @@ object Transcoder {
             }
             onProgress(1f)
 
-            val saved = item.size - out.length()
-            if (out.length() == 0L || saved < minSavingFor(item.size)) {
+            val outSize = out.length()
+            val saved = item.size - outSize
+            if (outSize == 0L) {
                 out.delete()
-                return@withContext EncodeOutcome.Skipped("Result only ${mb(saved.coerceAtLeast(0))} smaller (need ≥ ${mb(minSavingFor(item.size))})")
+                return@withContext EncodeOutcome.Failed("The encoder wrote an empty file")
+            }
+            if (saved < minSavingFor(item.size)) {
+                out.delete()
+                val sizes = "${mb(item.size)} → ${mb(outSize)}"
+                return@withContext EncodeOutcome.Skipped(
+                    when {
+                        saved < 0 -> "Came out ${mb(-saved)} bigger ($sizes) — already well compressed"
+                        saved == 0L -> "Came out the same size ($sizes)"
+                        else -> "Only ${mb(saved)} smaller ($sizes), need ≥ ${mb(minSavingFor(item.size))}"
+                    }
+                )
             }
             val outDur = durationMs(out.absolutePath)
             if (outDur != null && outDur < info.durationMs - max(1500L, info.durationMs / 100)) {
@@ -163,14 +175,9 @@ object Transcoder {
             val toneMapFrom = if (info.hdr && hdr == null) info.transfer else 0
             val outMatrix = if (hdr != null) 3 else if (toneMapFrom != 0) 1 else colorMatrix
             val outFull = if (toneMapFrom != 0) false else fullRange
-            val enc: VideoEncoder = when (codec) {
-                Codec.H265 -> X265(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, outMatrix, outFull, hdr, toneMapFrom, fullRange)
-                Codec.H264 -> X264(
-                    outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, outMatrix, outFull,
-                    toneMapFrom, fullRange,
-                )
-            }.also { encoder = it }
-
+            // The pixel shape: non-square on DVD rips (720×480 shown as 4:3 or 16:9) and anamorphic HD (1440×1080 shown
+            // as 1920×1080). Dropping it plays the video squashed or stretched.
+            val containerSar = pixelAspect(format)
             val dec = MediaCodec.createDecoderByType(mime).also { decoder = it }
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, decoderColorFormat(dec, mime, info.hdr))
             dec.configure(format, null, null, 0)
@@ -178,40 +185,65 @@ object Transcoder {
 
             val mux = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
             if (info.rotation != 0) mux.setOrientationHint(info.rotation)
-            val trackFormat = enc.trackFormat(outW, outH).apply {
-                when {
-                    hdr != null -> {
-                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                        setInteger(
-                            MediaFormat.KEY_COLOR_TRANSFER,
-                            if (hdr.transfer == TRANSFER_PQ) MediaFormat.COLOR_TRANSFER_ST2084 else MediaFormat.COLOR_TRANSFER_HLG,
-                        )
-                        setInteger(MediaFormat.KEY_COLOR_RANGE, if (fullRange) MediaFormat.COLOR_RANGE_FULL else MediaFormat.COLOR_RANGE_LIMITED)
-                        if (format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) {
-                            setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, format.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO))
-                        }
-                    }
-                    toneMapFrom != 0 -> {
-                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
-                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-                        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
-                    }
-                }
-            }
-            val videoTrack = mux.addTrack(trackFormat)
-            val audioTrack = audio?.let { mux.addTrack(it.format) }
-            mux.start()
-            muxerStarted = true
-            val audioWriter = audio?.let { AudioWriter(it, audioFile, mux, audioTrack!!) }
 
             val packet = ByteBuffer.allocateDirect(outW * outH * 3 / 2 + (1 shl 20))
             val sample = MediaCodec.BufferInfo()
+            var enc: VideoEncoder? = null
+            var videoTrack = -1
+            var audioWriter: AudioWriter? = null
             fun write(p: Packet) {
                 audioWriter?.writeUntil(p.ptsUs)
                 packet.position(0).limit(p.size)
                 sample.set(0, p.size, p.ptsUs, if (p.keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                 mux.writeSampleData(videoTrack, packet, sample)
                 packet.clear()
+            }
+
+            /**
+             * Opens the encoder and the MP4 once the first picture is out, so the decoder's own reading of the pixel
+             * shape (from the stream's SPS) can stand in when the container doesn't say.
+             */
+            fun start(): VideoEncoder {
+                val (sarW, sarH) = containerSar ?: pixelAspect(dec.outputFormat) ?: (1 to 1)
+                Log.i(TAG, "video ${srcW}x$srcH → ${outW}x$outH, pixel aspect $sarW:$sarH")
+                val e: VideoEncoder = when (codec) {
+                    Codec.H265 -> X265(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, outMatrix, outFull, hdr, toneMapFrom, fullRange, sarW, sarH)
+                    Codec.H264 -> X264(
+                        outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, outMatrix, outFull,
+                        toneMapFrom, fullRange, sarW, sarH,
+                    )
+                }.also { encoder = it }
+                val trackFormat = e.trackFormat(outW, outH).apply {
+                    if (sarW != sarH) {
+                        setInteger("sar-width", sarW)
+                        setInteger("sar-height", sarH)
+                    }
+                    when {
+                        hdr != null -> {
+                            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                            setInteger(
+                                MediaFormat.KEY_COLOR_TRANSFER,
+                                if (hdr.transfer == TRANSFER_PQ) MediaFormat.COLOR_TRANSFER_ST2084 else MediaFormat.COLOR_TRANSFER_HLG,
+                            )
+                            setInteger(MediaFormat.KEY_COLOR_RANGE, if (fullRange) MediaFormat.COLOR_RANGE_FULL else MediaFormat.COLOR_RANGE_LIMITED)
+                            if (format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) {
+                                setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, format.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO))
+                            }
+                        }
+                        toneMapFrom != 0 -> {
+                            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                        }
+                    }
+                }
+                videoTrack = mux.addTrack(trackFormat)
+                val audioTrack = audio?.let { mux.addTrack(it.format) }
+                mux.start()
+                muxerStarted = true
+                audioWriter = audio?.let { AudioWriter(it, audioFile, mux, audioTrack!!) }
+                enc = e
+                return e
             }
 
             val decoded = MediaCodec.BufferInfo()
@@ -253,7 +285,7 @@ object Transcoder {
                         }
                         val w = crop.width() and 1.inv()
                         val h = crop.height() and 1.inv()
-                        enc.encode(
+                        (enc ?: start()).encode(
                             yp.buffer, crop.top * yp.rowStride + crop.left * yp.pixelStride, yp.rowStride,
                             up.buffer, (crop.top / 2) * up.rowStride + (crop.left / 2) * up.pixelStride,
                             vp.buffer, (crop.top / 2) * vp.rowStride + (crop.left / 2) * vp.pixelStride,
@@ -265,9 +297,10 @@ object Transcoder {
                 dec.releaseOutputBuffer(o, false)
                 if (decoded.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
             }
+            val e = enc ?: throw Unsupported("The video has no pictures")
             while (true) {
                 coroutineContext.ensureActive()
-                write(enc.flush(packet) ?: break)
+                write(e.flush(packet) ?: break)
             }
             audioWriter?.writeUntil(Long.MAX_VALUE)
             mux.stop()
@@ -311,6 +344,34 @@ object Transcoder {
             "G(${v[2]},${v[3]})B(${v[4]},${v[5]})R(${v[0]},${v[1]})WP(${v[6]},${v[7]})L(${v[8].toLong() * 10000},${v[9]})"
         } else null
         return Hdr10(transfer, display, v[10], v[11])
+    }
+
+    /**
+     * The pixel aspect ratio (width:height of one pixel), reduced, or null when not given: the stream's own
+     * ("sar-width"/"sar-height", from the SPS or an MP4 pasp box), else a container display size that differs from the
+     * stored one (Matroska's DisplayWidth/DisplayHeight).
+     */
+    private fun pixelAspect(f: MediaFormat): Pair<Int, Int>? {
+        fun int(key: String) = if (f.containsKey(key)) runCatching { f.getInteger(key) }.getOrNull() else null
+        val (w, h) = int("sar-width") to int("sar-height")
+        if (w != null && h != null && w > 0 && h > 0) return reduce(w.toLong(), h.toLong())
+        val (dw, dh) = int("display-width") to int("display-height")
+        val (sw, sh) = int(MediaFormat.KEY_WIDTH) to int(MediaFormat.KEY_HEIGHT)
+        if (dw != null && dh != null && sw != null && sh != null && dw > 0 && dh > 0 && sw > 0 && sh > 0) {
+            return reduce(dw.toLong() * sh, dh.toLong() * sw)
+        }
+        return null
+    }
+
+    private fun reduce(w: Long, h: Long): Pair<Int, Int>? {
+        tailrec fun gcd(a: Long, b: Long): Long = if (b == 0L) a else gcd(b, a % b)
+        val g = gcd(w, h)
+        var (a, b) = w / g to h / g
+        // The SPS field is 16 bits each.
+        while (a > 65535 || b > 65535) { a /= 2; b /= 2 }
+        if (a <= 0 || b <= 0) return null
+        // Within 1% of square: treat as square (rounding in display sizes).
+        return if (kotlin.math.abs(a.toDouble() / b - 1) < 0.01) 1 to 1 else a.toInt() to b.toInt()
     }
 
     /** The picture's width or height without decoder padding (1920×1088 streams show 1920×1080). */

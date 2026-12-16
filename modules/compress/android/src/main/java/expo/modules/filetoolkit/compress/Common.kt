@@ -15,8 +15,11 @@ const val MIN_SAVING: Long = 1L shl 20 // 1 MB
 
 fun minSavingFor(size: Long): Long = maxOf(MIN_SAVING, size / 10)
 
-fun mb(bytes: Long): String =
-    if (bytes >= 1L shl 30) "%.2f GB".format(bytes / 1073741824.0) else "%.1f MB".format(bytes / 1048576.0)
+fun mb(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.2f GB".format(bytes / 1073741824.0)
+    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / 1048576.0)
+    else -> "%d KB".format((bytes + 1023) / 1024)
+}
 
 object Quality {
     private const val C1 = 6.5025   // (0.01*255)^2
