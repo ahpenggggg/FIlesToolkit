@@ -10,9 +10,13 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-oxipng = { version = "10.2", default-features = false, features = ["parallel", "zopfli", "sanity-checks"] }
+oxipng = { version = "10.2", default-features = false, features = ["parallel", "zopfli"] }
 mozjpeg-sys = { version = "2.2", default-features = false, features = ["jpegtran", "arith_dec"] }
 jni = "0.21"
+miniz_oxide = "0.8"
+crc32fast = "1"
+# Decodes both PNGs at full precision for the pixel check.
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
 cc = "1"

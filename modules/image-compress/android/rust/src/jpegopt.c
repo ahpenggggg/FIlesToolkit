@@ -1,6 +1,8 @@
 // Lossless JPEG optimisation, as mozjpeg's `jpegtran -copy all` does it: the DCT coefficients are copied untouched
-// (so every pixel decodes exactly as before) and only the entropy coding is redone: optimised Huffman tables and
-// progressive scans. Every marker (EXIF, ICC profile, XMP, comments) is carried over.
+// (so every pixel decodes exactly as before) and only the entropy coding is redone with optimised Huffman tables.
+// A baseline JPEG stays baseline (progressive files load blurry-to-sharp and some old devices can't show them); a
+// progressive one stays progressive, with mozjpeg's best scans. Every marker (EXIF, ICC profile, XMP, comments,
+// JFIF density, Adobe colour transform) is carried over.
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,12 +27,14 @@ static void quiet(j_common_ptr cinfo, int level) {
 }
 
 /**
- * Whether [check] (the new file, its header read) holds exactly the coefficients in [coef] of [src]: same
- * components, sampling, quantisation tables and every DCT coefficient. Equal coefficients decode to equal pixels.
+ * Whether [check] (the new file, its header read) holds exactly the coefficients in [coef] of [src]: same size,
+ * colour space, coding mode (baseline or progressive), components, sampling, quantisation tables and every DCT
+ * coefficient. Equal coefficients decode to equal pixels.
  */
 static int same_coefficients(j_decompress_ptr src, jvirt_barray_ptr *coef, j_decompress_ptr check, jvirt_barray_ptr *checkCoef) {
   if (src->num_components != check->num_components || src->image_width != check->image_width ||
-      src->image_height != check->image_height)
+      src->image_height != check->image_height || src->progressive_mode != check->progressive_mode ||
+      src->jpeg_color_space != check->jpeg_color_space)
     return 0;
   for (int ci = 0; ci < src->num_components; ci++) {
     jpeg_component_info *a = &src->comp_info[ci], *b = &check->comp_info[ci];
@@ -89,7 +93,14 @@ int ft_jpeg_optimize(const unsigned char *in, unsigned long inLen, unsigned char
 
   jpeg_copy_critical_parameters(&src, &dst);
   dst.optimize_coding = TRUE;
-  jpeg_simple_progression(&dst);
+  if (src.progressive_mode) {
+    jpeg_simple_progression(&dst);
+  } else {
+    // mozjpeg's defaults make every file progressive: keep a baseline file baseline (one sequential scan).
+    jpeg_c_set_bool_param(&dst, JBOOLEAN_OPTIMIZE_SCANS, FALSE);
+    dst.num_scans = 0;
+    dst.scan_info = NULL;
+  }
   jpeg_mem_dest(&dst, &buffer, &size);
   jpeg_write_coefficients(&dst, coefficients);
   jcopy_markers_execute(&src, &dst, JCOPYOPT_ALL);
