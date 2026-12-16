@@ -74,10 +74,13 @@ class ImageCompressModule : Module() {
     private suspend fun listImages(o: ListImagesOptions): List<Map<String, Any?>> {
         val items = withContext(Dispatchers.IO) {
             MediaScanner.query(ctx, photos = true, videos = false, filter = FolderFilter(o.folderIds.toSet(), o.includeSubfolders))
-        }.mapNotNull { item ->
-            val format = Optimizer.formatOf(item.name, item.mime) ?: return@mapNotNull null
-            val wanted = if (format == Optimizer.Format.PNG) o.png else o.jpeg
-            if (!wanted || item.size < o.minSize) null else item to format
+                .filter { it.size >= o.minSize && Optimizer.claimedFormat(it.name, it.mime) != null }
+                .mapNotNull { item ->
+                    // The real format, from the file's first bytes: names and MIME types can be wrong.
+                    val format = Optimizer.sniff(File(item.dir, item.name)) ?: return@mapNotNull null
+                    val wanted = if (format == Optimizer.Format.PNG) o.png else o.jpeg
+                    if (wanted) item to format else null
+                }
         }.sortedByDescending { it.first.size }
         return items.map { (item, format) ->
             MediaRegistry.remember(item)
@@ -116,8 +119,8 @@ class ImageCompressModule : Module() {
     private fun optimizeOne(id: String, level: Int, dir: File): Map<String, Any?> {
         val item = MediaRegistry.item(id) ?: return failed("Not found — rescan")
         val file = File(item.dir, item.name)
-        val format = Optimizer.formatOf(item.name, item.mime) ?: return skipped("Not a PNG or JPEG")
         if (!file.isFile) return failed("The file is gone — rescan")
+        val format = Optimizer.sniff(file) ?: return skipped("Not a PNG or JPEG inside")
         if (!file.canWrite()) return failed("Can't write to it: allow all files access")
         val before = file.length()
         val out = File(dir, "out")

@@ -14,11 +14,25 @@ object Optimizer {
 
     enum class Format(val mime: String) { PNG("image/png"), JPEG("image/jpeg") }
 
-    fun formatOf(name: String, mime: String): Format? = when {
+    /** What the name or MIME type says: cheap, for choosing what to look at. */
+    fun claimedFormat(name: String, mime: String): Format? = when {
         mime == "image/png" || name.endsWith(".png", ignoreCase = true) -> Format.PNG
         mime == "image/jpeg" || Regex("""\.(jpe?g|jfif)$""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> Format.JPEG
         else -> null
     }
+
+    /** What the file really is, from its first bytes (a PNG saved as ".JPG" is still a PNG), or null. */
+    fun sniff(file: File): Format? {
+        val head = ByteArray(8)
+        val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        return when {
+            n >= 8 && head.contentEquals(PNG_SIGNATURE) -> Format.PNG
+            n >= 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte() -> Format.JPEG
+            else -> null
+        }
+    }
+
+    private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     /** Optimises [input] into [output]. [level]: oxipng's preset (PNG only). */
     fun optimize(format: Format, input: File, output: File, level: Int) {
