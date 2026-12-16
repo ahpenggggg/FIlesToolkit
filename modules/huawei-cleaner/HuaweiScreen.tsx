@@ -265,7 +265,13 @@ export default function HuaweiScreen() {
   );
 
   return (
-    <ToolScreen tool="huawei" scroll={false} top={bar} action={action}>
+    <ToolScreen
+      tool="huawei"
+      scroll={false}
+      top={bar}
+      action={action}
+      rescan={{ onPress: () => setReload((n) => n + 1), disabled: deleting }}
+    >
       {listing == null ? (
         failed ? (
           <View style={styles.content}>

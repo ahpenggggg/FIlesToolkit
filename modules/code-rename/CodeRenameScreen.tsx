@@ -4,7 +4,6 @@ import { plural } from '@/lib/format';
 import { toggled } from '@/lib/sets';
 import {
   ActionButton,
-  Button,
   Checkbox,
   FastList,
   Hero,
@@ -144,10 +143,7 @@ export default function CodeRenameScreen() {
           { label: 'To rename', value: shown ? String(pending.length) : '–', tone: 'accent' },
         ]}
       />
-      <SectionLabel
-        style={{ marginTop: 10 }}
-        right={data && !busy && !tool.blocked ? <Button label="Rescan" icon="refresh" variant="ghost" size="sm" onPress={tool.scan} /> : null}
-      >
+      <SectionLabel style={{ marginTop: 10 }}>
         Files
       </SectionLabel>
       {notice ? <Notice message={notice} /> : null}
@@ -156,7 +152,12 @@ export default function CodeRenameScreen() {
   );
 
   return (
-    <ToolScreen tool="codes" scroll={false} action={<ActionButton action={action} />}>
+    <ToolScreen
+      tool="codes"
+      scroll={false}
+      rescan={data && !tool.blocked ? { onPress: tool.scan, disabled: busy } : undefined}
+      action={<ActionButton action={action} />}
+    >
       <FastList
         data={shown ? rows : EMPTY_ROWS}
         keyExtractor={(r) => r.key}
