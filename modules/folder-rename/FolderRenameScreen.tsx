@@ -1,8 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import { Alert, Keyboard, StyleSheet, View } from 'react-native';
 import { plural } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
-import { ActionButton, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, type Action } from '@/ui';
+import { ActionButton, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SearchField, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, type Action } from '@/ui';
 import { cleanNameInput, useFolderTool } from '../folder-access';
 import { FolderRename } from './engine';
 import { EXAMPLE_BASE, currentPrefix, isUnchanged, planFolderNames, willRename, withPrefix, type FolderScan, type PlannedFolder } from './naming';
@@ -37,6 +38,12 @@ export default function FolderRenameScreen() {
   const scan = tool.data;
   const planned = useMemo(() => (scan ? planFolderNames(scan, prefix) : null), [scan, prefix]);
   const renameable = planned?.filter(willRename).length ?? 0;
+  // Searching filters the preview (by current or new name); Rename still renames every folder.
+  const search = useSearch();
+  const found = useMemo(
+    () => (planned ? planned.filter((e) => nameMatches(e.name, search.q) || nameMatches(e.target, search.q)) : EMPTY),
+    [planned, search.q],
+  );
   const conflicts = planned?.filter((e) => e.conflict != null).length ?? 0;
 
   const confirmRename = () => {
@@ -147,15 +154,33 @@ export default function FolderRenameScreen() {
       scroll={false}
       rescan={scan && !tool.blocked ? { onPress: tool.scan, disabled: tool.busy } : undefined}
       action={<ActionButton action={action} />}
+      top={
+        showList && planned!.length > 0 ? (
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search folders"
+            note={search.searching ? `${found.length} of ${planned!.length}` : null}
+          />
+        ) : null
+      }
     >
       <FastList
-        data={showList ? planned! : EMPTY}
+        data={showList ? found : EMPTY}
         keyExtractor={(e) => e.uri}
         ListHeaderComponent={header}
         contentContainerStyle={styles.content}
         ItemSeparatorComponent={Gap}
         keyboardShouldPersistTaps="handled"
         backToTop
+        resetKey={search.q}
+        ListEmptyComponent={
+          showList && search.searching ? (
+            <Txt v="small" color={c.muted} style={{ textAlign: 'center', marginTop: 16 }}>
+              {`No folders match “${search.q}”.`}
+            </Txt>
+          ) : null
+        }
         labelFor={(e) => e.name}
         renderItem={({ item }) => <EntryRow entry={item} />}
       />

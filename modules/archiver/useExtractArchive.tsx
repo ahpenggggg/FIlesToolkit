@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/lib/errors';
 import { bytes, plural } from '@/lib/format';
-import { Card, Divider, FastList, Icon, Notice, PasswordField, SectionLabel, Segmented, Sheet, Txt, usePalette, type Action } from '@/ui';
+import { nameMatches, useSearch } from '@/lib/search';
+import { Card, Divider, FastList, Icon, Notice, PasswordField, SearchField, SectionLabel, Segmented, Sheet, Txt, usePalette, type Action } from '@/ui';
 import { baseName, createStorageFolderSource, ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { FolderPickerSheet, FolderScopeCard, type FolderSource } from '../folder-picker';
 import { Archiver, isPasswordError, type ArchiveInfo, type ArchiveItem } from './engine';
@@ -24,6 +25,7 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
   const [base, setBase] = useState<string | null>(null);
   /** The sheet listing every file in the archive. */
   const [showAll, setShowAll] = useState(false);
+  const search = useSearch();
   const [picker, setPicker] = useState<{ kind: 'archive' | 'folder'; source: FolderSource } | null>(null);
 
   const open = (kind: 'archive' | 'folder') => {
@@ -92,6 +94,7 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
             : { label: 'Extract', icon: 'package-variant', onPress: extract };
 
   const files = (info?.items ?? []).filter((i) => !i.isDirectory);
+  const found = search.searching ? files.filter((f) => nameMatches(f.name, search.q)) : files;
 
   const content = (
     <>
@@ -154,9 +157,23 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
           onClose={() => setShowAll(false)}
           confirm={{ label: 'Done', onPress: () => setShowAll(false) }}
         >
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search files"
+            note={search.searching ? `${found.length} of ${files.length}` : null}
+            style={{ marginHorizontal: 16, marginBottom: 8 }}
+          />
           <FastList
-            data={files}
+            data={found}
             keyExtractor={(f, i) => `${i}:${f.name}`}
+            resetKey={search.q}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              <Txt v="small" color={c.muted} style={{ paddingVertical: 12 }}>
+                {`No files match “${search.q}”.`}
+              </Txt>
+            }
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}
             ItemSeparatorComponent={Divider}
             backToTop

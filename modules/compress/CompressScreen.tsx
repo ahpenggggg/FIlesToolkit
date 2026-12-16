@@ -13,6 +13,7 @@ import {
   Hero,
   Icon,
   ProgressBar,
+  SearchField,
   SectionLabel,
   Segmented,
   ToggleRow,
@@ -24,6 +25,7 @@ import {
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, duration, percentSaved, plural } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
 import { useTaskLock } from '@/lib/tasks';
@@ -110,7 +112,10 @@ export default function CompressScreen() {
     setPicked((cur) => toggled(cur, id));
   };
 
-  const compressible = (videos ?? []).filter((v) => skips.get(v.id) == null);
+  const search = useSearch();
+  /** The videos the search shows; Select all picks among these. */
+  const found = useMemo(() => (videos ?? []).filter((v) => nameMatches(v.name, search.q)), [videos, search.q]);
+  const compressible = found.filter((v) => skips.get(v.id) == null);
   const allOn = compressible.length > 0 && compressible.every((v) => selected.has(v.id));
   const chosen = (videos ?? []).filter((v) => selected.has(v.id));
   const before = chosen.reduce((n, v) => n + v.size, 0);
@@ -205,7 +210,7 @@ export default function CompressScreen() {
     Compressor.cancel();
   };
 
-  const visible = phase === 'browse' ? videos ?? [] : chosen;
+  const visible = phase === 'browse' ? found : chosen.filter((v) => nameMatches(v.name, search.q));
   const browsing = phase === 'browse';
   // What rows draw besides the video itself, so the list redraws them when it changes.
   const codec = settings.codec ?? 'h265';
@@ -279,7 +284,16 @@ export default function CompressScreen() {
                 label={allOn ? 'Clear' : 'Select all'}
                 variant="ghost"
                 size="sm"
-                onPress={() => setPicked(allOn ? new Set() : new Set(compressible.map((v) => v.id)))}
+                onPress={() =>
+                  setPicked((cur) => {
+                    const next = new Set(cur);
+                    for (const v of compressible) {
+                      if (allOn) next.delete(v.id);
+                      else next.add(v.id);
+                    }
+                    return next;
+                  })
+                }
               />
             ) : null
           }
@@ -306,6 +320,16 @@ export default function CompressScreen() {
       tool="compress"
       scroll={false}
       rescan={listed && phase === 'browse' ? { onPress: listVideos, disabled: videos == null } : undefined}
+      top={
+        videos != null && videos.length > 0 ? (
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search videos"
+            note={search.searching ? `${visible.length} of ${browsing ? videos.length : chosen.length}` : null}
+          />
+        ) : null
+      }
       action={
         phase === 'browse' ? (
           <ActionButton action={browseAction} />
@@ -324,6 +348,8 @@ export default function CompressScreen() {
         ListHeaderComponent={header}
         ItemSeparatorComponent={Gap}
         backToTop
+        resetKey={search.q}
+        keyboardShouldPersistTaps="handled"
         labelFor={(v) => v.name}
         ListEmptyComponent={
           !scope.chosen ? (
@@ -337,6 +363,8 @@ export default function CompressScreen() {
                 Reading videos…
               </Txt>
             </View>
+          ) : search.searching && videos.length > 0 ? (
+            <EmptyState icon="movie-search-outline" title={`No videos match “${search.q}”`} />
           ) : (
             <EmptyState icon="movie-search-outline" title="No videos over 5 MB here" />
           )
