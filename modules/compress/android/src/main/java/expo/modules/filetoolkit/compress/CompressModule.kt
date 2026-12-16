@@ -39,6 +39,8 @@ class CompressOptions : Record {
     @Field val label: String = ""
     /** "h265" (default) or "h264". */
     @Field val codec: String = "h265"
+    /** HDR videos stay HDR (H.265 only); otherwise they become SDR. */
+    @Field val keepHdr: Boolean = true
 }
 
 class RenameItem : Record {
@@ -125,7 +127,7 @@ class CompressModule : Module() {
         var shown = -1
         CompressService.update(ctx, notificationText(o, item.name), -1)
         val codec = Codec.of(o.codec)
-        val outcome = Transcoder.encode(ctx, item, workDir, codec) { p ->
+        val outcome = Transcoder.encode(ctx, item, workDir, codec, o.keepHdr) { p ->
             val percent = (p * 100).toInt()
             if (percent != shown) {
                 shown = percent
@@ -152,7 +154,7 @@ class CompressModule : Module() {
                     "newSize" to newSize.toDouble(),
                     "review" to outcome.review,
                     "match" to outcome.match,
-                    "codec" to codec.label,
+                    "codec" to (outcome.hdr?.let { "${codec.label} · $it" } ?: codec.label),
                     "width" to outcome.width,
                     "height" to outcome.height,
                     "savedTo" to MediaWriter.COMPRESSED_FOLDER,

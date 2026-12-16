@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VideoAsset } from './engine.ts';
-import { outputSize, skipReason } from './plan.ts';
+import { hdrLabel, outputSize, skipReason } from './plan.ts';
 
 function video(over: Partial<VideoAsset>): VideoAsset {
   return {
@@ -23,8 +23,15 @@ test('applies rotation and rounds odd sides down to even', () => {
   assert.deepEqual(outputSize(video({ codedWidth: 853, codedHeight: 481 })), { width: 852, height: 480 });
 });
 
-test('unreadable and HDR videos are skipped', () => {
+test('unreadable videos are skipped, HDR ones are not', () => {
   assert.equal(skipReason(video({})), null);
-  assert.match(skipReason(video({ hdr: true })) ?? '', /HDR/);
+  assert.equal(skipReason(video({ hdr: true })), null);
   assert.match(skipReason(video({ readable: false })) ?? '', /read/);
+});
+
+test('HDR is kept only in H.265 with Keep HDR on', () => {
+  assert.equal(hdrLabel({ hdr: false }, 'h265', true), null);
+  assert.equal(hdrLabel({ hdr: true }, 'h265', true), 'HDR kept');
+  assert.equal(hdrLabel({ hdr: true }, 'h265', false), 'HDR → SDR');
+  assert.equal(hdrLabel({ hdr: true }, 'h264', true), 'HDR → SDR');
 });
