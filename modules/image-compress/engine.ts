@@ -31,11 +31,14 @@ export interface OptimizeOptions {
   stripMetadata: boolean;
   /** Keep HDR gain maps (iPhone, Ultra HDR). */
   keepHdr: boolean;
+  /** Write the results as new files in this folder (a path), leaving the originals alone; null = replace them. */
+  copyTo: string | null;
 }
 
 export type ImageResult =
   /** width and height: the new size, when the picture was downscaled. */
-  | { id: string; status: 'optimized'; newSize: number; width?: number; height?: number }
+  /** width and height: the new size, when downscaled; path: the copy, when saving copies. */
+  | { id: string; status: 'optimized'; newSize: number; width?: number; height?: number; path?: string | null }
   | { id: string; status: 'skipped' | 'failed'; reason: string };
 
 type Events = {

@@ -12,6 +12,10 @@ export interface ImageCompressSettings {
   stripMetadata: boolean;
   /** Keep HDR gain maps. */
   keepHdr: boolean;
+  /** Replace the originals, or save the results as copies in copyFolder. */
+  output: 'replace' | 'copy';
+  /** Where copies go (a storage path); null = not chosen yet. */
+  copyFolder: string | null;
 }
 
 export type Effort = 'standard' | 'thorough';
@@ -25,4 +29,6 @@ export const DEFAULT_IMAGE_COMPRESS_SETTINGS: ImageCompressSettings = {
   shrinkLarge: true,
   stripMetadata: false,
   keepHdr: true,
+  output: 'replace',
+  copyFolder: null,
 };
