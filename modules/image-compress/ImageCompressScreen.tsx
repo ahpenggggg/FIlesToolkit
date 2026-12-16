@@ -29,7 +29,8 @@ import {
   usePalette,
   type Action,
 } from '@/ui';
-import { ensureAllFilesAccess } from '../folder-access';
+import { createStorageFolderSource, ensureAllFilesAccess, storagePathLabel } from '../folder-access';
+import { FolderPickerSheet, FolderScopeCard, type FolderSource } from '../folder-picker';
 import { useMediaScope } from '../media-library';
 import { ImageCompressor, type ImageAsset } from './engine';
 import { JPEG_QUALITY, MAX_EDGE, MIN_IMAGE_BYTES, downscaleTarget, levelFor, tally, type JobStatus } from './model';
@@ -51,6 +52,12 @@ export default function ImageCompressScreen() {
   const [phase, setPhase] = useState<Phase>('browse');
   /** The images of the current or last run. */
   const [batch, setBatch] = useState<ImageAsset[]>([]);
+  /** The picker for where copies go, while open. */
+  const [copyPicker, setCopyPicker] = useState<FolderSource | null>(null);
+  const copying = settings.output === 'copy';
+  const chooseCopyFolder = () => {
+    if (ensureAllFilesAccess()) setCopyPicker(createStorageFolderSource({ protect: true }));
+  };
   useTaskLock('images', phase === 'running');
 
   /** Forgets the list: it is read again when the user asks. */
@@ -97,7 +104,12 @@ export default function ImageCompressScreen() {
     const sub = ImageCompressor.addListener('onImageResult', (r) => {
       const st: JobStatus =
         r.status === 'optimized'
-          ? { kind: 'done', newSize: r.newSize, resized: r.width && r.height ? { width: r.width, height: r.height } : undefined }
+          ? {
+              kind: 'done',
+              newSize: r.newSize,
+              resized: r.width && r.height ? { width: r.width, height: r.height } : undefined,
+              copy: r.path ?? undefined,
+            }
           : { kind: r.status, reason: r.reason };
       setStatus((s) => ({ ...s, [r.id]: st }));
     });
@@ -120,15 +132,17 @@ export default function ImageCompressScreen() {
     // Rewriting the files in place needs all files access.
     if (!ensureAllFilesAccess()) return;
     const run = chosen;
-    const { shrinkLarge, stripMetadata, keepHdr } = settings;
-    // Anything beyond lossless is said plainly first: the originals are replaced and can't be had back.
+    const { shrinkLarge, stripMetadata, keepHdr, copyFolder } = settings;
+    const copyTo = copying ? copyFolder : null;
+    if (copying && copyTo == null) return;
+    // Anything beyond lossless is said plainly first when the originals are replaced: they can't be had back.
     const big = shrinkLarge ? run.filter((v) => downscaleTarget(v) != null).length : 0;
     const changes = [
       big > 0 ? `About ${plural(big, 'photo')} over ${MAX_EDGE} px will be resized to ${MAX_EDGE} px on the long side and saved again at quality ${JPEG_QUALITY}. Detail finer than the new size is lost.` : null,
       stripMetadata ? 'Location, camera details, comments and thumbnails will be removed (the date taken, orientation and colour profile stay).' : null,
       !keepHdr ? 'HDR gain maps will be removed: HDR photos will show as standard ones.' : null,
     ].filter((x): x is string => x != null);
-    if (changes.length > 0) {
+    if (!copying && changes.length > 0) {
       const ok = await new Promise<boolean>((resolve) =>
         Alert.alert(
           'Replace the originals?',
@@ -154,6 +168,7 @@ export default function ImageCompressScreen() {
         quality: JPEG_QUALITY,
         stripMetadata,
         keepHdr,
+        copyTo,
       });
     } catch (e) {
       if (!isCancelled(e)) Alert.alert('Stopped', errorMessage(e));
@@ -179,7 +194,7 @@ export default function ImageCompressScreen() {
         <>
           <Hero
             title="Shrink images, losslessly."
-            body={`Rewrites PNG and JPEG files more efficiently: every pixel stays exactly the same, and so do the date, location, colour profile and other details. PNGs often get 10–40% smaller, photos 5–15%. Each result is checked against the original before it replaces it, in place, keeping its name and date. Optionally, photos over ${MAX_EDGE} px can be resized and metadata removed.`}
+            body={`Rewrites PNG and JPEG files more efficiently: every pixel stays exactly the same, and so do the date, location, colour profile and other details. PNGs often get 10–40% smaller, photos 5–15%. Each result is checked against the original before it replaces it in place, or is saved as a copy in another folder, keeping its name and date. Optionally, photos over ${MAX_EDGE} px can be resized and metadata removed.`}
           />
           {scope.card}
           <Card style={{ gap: 12 }}>
@@ -221,6 +236,33 @@ export default function ImageCompressScreen() {
                 : "oxipng's default: most of the savings, quickly."}
             </Txt>
           </Card>
+          <Card style={{ gap: 12 }}>
+            <SectionLabel>Save</SectionLabel>
+            <Segmented
+              options={[
+                { key: 'replace', label: 'Replace originals' },
+                { key: 'copy', label: 'Copies in a folder' },
+              ]}
+              value={settings.output}
+              onChange={(output) => setSettings((s) => ({ ...s, output }))}
+            />
+            <Txt v="caption" color={c.muted}>
+              {copying
+                ? 'The originals stay as they are. Each smaller result is saved in the folder below under the same name and date (with " (2)" when the name is taken). Images that can\'t be made smaller aren\'t copied.'
+                : 'Each smaller result is written over its original, keeping its name and date.'}
+            </Txt>
+          </Card>
+          {copying ? (
+            <FolderScopeCard
+              label="Save copies to"
+              icon="folder-download-outline"
+              summary={settings.copyFolder ? storagePathLabel(settings.copyFolder) : 'No folder chosen'}
+              chosen={settings.copyFolder != null}
+              caption="Copies of the compressed images go here."
+              prompt="Choose the folder the compressed copies go to."
+              onPress={chooseCopyFolder}
+            />
+          ) : null}
           <Card style={{ gap: 12 }}>
             <SectionLabel>Changes</SectionLabel>
             <ToggleRow
@@ -294,7 +336,9 @@ export default function ImageCompressScreen() {
           ? { label: 'Reading images…', disabled: true }
           : chosen.length === 0
             ? { label: 'Select images to compress', disabled: true }
-            : { label: `Compress ${chosen.length} · ${bytes(before)}`, icon: 'arrow-collapse-all', onPress: start };
+            : copying && settings.copyFolder == null
+              ? { label: 'Choose where copies go', icon: 'folder-download-outline', onPress: chooseCopyFolder }
+              : { label: `Compress ${chosen.length} · ${bytes(before)}`, icon: 'arrow-collapse-all', onPress: start };
 
   return (
     <ToolScreen
@@ -369,6 +413,19 @@ export default function ImageCompressScreen() {
           />
         )}
       />
+      {copyPicker ? (
+        <FolderPickerSheet
+          title="Save copies to"
+          source={copyPicker}
+          mode="single"
+          initialIds={settings.copyFolder ? [settings.copyFolder] : null}
+          onClose={() => setCopyPicker(null)}
+          onConfirm={(ids) => {
+            setCopyPicker(null);
+            if (ids[0]) setSettings((s) => ({ ...s, copyFolder: ids[0] }));
+          }}
+        />
+      ) : null}
     </ToolScreen>
   );
 }
@@ -477,7 +534,7 @@ function StatusLine({ v, status }: { v: ImageAsset; status: JobStatus }) {
     case 'done':
       return (
         <Txt v="caption" color={c.good} style={{ fontWeight: '700' }}>
-          {`→ ${bytes(status.newSize)} (−${percentSaved(v.size, status.newSize)}%) · ${status.resized ? `resized to ${sizeLabel(status.resized)}` : 'identical pixels'}`}
+          {`→ ${bytes(status.newSize)} (−${percentSaved(v.size, status.newSize)}%) · ${status.resized ? `resized to ${sizeLabel(status.resized)}` : 'identical pixels'}${status.copy ? ` · saved as ${status.copy.slice(status.copy.lastIndexOf('/') + 1)}` : ''}`}
         </Txt>
       );
     case 'skipped':

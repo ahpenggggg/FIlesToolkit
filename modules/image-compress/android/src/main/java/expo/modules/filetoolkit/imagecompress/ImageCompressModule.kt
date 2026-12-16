@@ -47,12 +47,14 @@ class OptimizeOptions : Record {
     @Field val stripMetadata: Boolean = false
     /** Keep HDR gain maps (iPhone, Ultra HDR). */
     @Field val keepHdr: Boolean = true
+    /** Write the results as new files in this folder, leaving the originals alone; null = replace the originals. */
+    @Field val copyTo: String? = null
 }
 
 /**
- * Compress images: lists PNG and JPEG files and shrinks them in place (same name and date): losslessly (same pixels,
- * same metadata), or, when asked, JPEGs over a size are downscaled, metadata is stripped and HDR gain maps dropped.
- * Writing to the files needs all files access.
+ * Compress images: lists PNG and JPEG files and shrinks them, in place or as copies in another folder (same name
+ * and date): losslessly (same pixels, same metadata), or, when asked, JPEGs over a size are downscaled, metadata is
+ * stripped and HDR gain maps dropped. Writing the files needs all files access.
  */
 class ImageCompressModule : Module() {
 
@@ -100,8 +102,13 @@ class ImageCompressModule : Module() {
         val root = File(ctx.cacheDir, "image-compress").apply { deleteRecursively(); mkdirs() }
         val slot = AtomicInteger()
         val settings = Optimizer.Settings(o.level, o.maxEdge, o.quality, o.stripMetadata, o.keepHdr)
-        // Asked-for changes (metadata, HDR) are worth any saving; a purely lossless one must be worth the rewrite.
-        val anySaving = o.stripMetadata || !o.keepHdr
+        // Asked-for changes (metadata, HDR) and copies are worth any saving; rewriting an original losslessly must be
+        // worth it.
+        val anySaving = o.stripMetadata || !o.keepHdr || o.copyTo != null
+        val copyDir = o.copyTo?.let { File(it) }
+        if (copyDir != null && !(copyDir.isDirectory || copyDir.mkdirs()) || copyDir?.canWrite() == false) {
+            throw IOException("Can't write to ${o.copyTo}")
+        }
         // PNGs use every core already (oxipng is multi-threaded); JPEGs are single-threaded, so a few run at once.
         val gate = Semaphore(maxOf(1, minOf(4, Runtime.getRuntime().availableProcessors() / 2)))
         try {
@@ -112,7 +119,7 @@ class ImageCompressModule : Module() {
                             ensureActive()
                             val dir = File(root, slot.incrementAndGet().toString()).apply { mkdirs() }
                             val result = try {
-                                optimizeOne(id, settings, anySaving, dir)
+                                optimizeOne(id, settings, anySaving, copyDir, dir)
                             } finally {
                                 dir.deleteRecursively()
                             }
@@ -127,12 +134,12 @@ class ImageCompressModule : Module() {
         return mapOf("count" to o.ids.size)
     }
 
-    private fun optimizeOne(id: String, settings: Optimizer.Settings, anySaving: Boolean, dir: File): Map<String, Any?> {
+    private fun optimizeOne(id: String, settings: Optimizer.Settings, anySaving: Boolean, copyDir: File?, dir: File): Map<String, Any?> {
         val item = MediaRegistry.item(id) ?: return failed("Not found — rescan")
         val file = File(item.dir, item.name)
         if (!file.isFile) return failed("The file is gone — rescan")
         val format = Optimizer.sniff(file) ?: return skipped("Not a PNG or JPEG inside")
-        if (!file.canWrite()) return failed("Can't write to it: allow all files access")
+        if (copyDir == null && !file.canWrite()) return failed("Can't write to it: allow all files access")
         val before = file.length()
         val out = File(dir, "out")
         val resized = try {
@@ -149,13 +156,13 @@ class ImageCompressModule : Module() {
         }
         // The file may have changed while it was being read.
         if (file.length() != before) return skipped("The file changed meanwhile")
-        try {
-            replace(file, out, File(dir, "backup"))
+        val written = try {
+            if (copyDir != null) saveCopy(file, out, copyDir) else file.also { replace(it, out, File(dir, "backup")) }
         } catch (e: IOException) {
             return failed(e.message ?: "Couldn't write the file")
         }
-        MediaScannerConnection.scanFile(ctx, arrayOf(file.absolutePath), arrayOf(format.mime), null)
-        return mapOf("status" to "optimized", "newSize" to after.toDouble()) +
+        MediaScannerConnection.scanFile(ctx, arrayOf(written.absolutePath), arrayOf(format.mime), null)
+        return mapOf("status" to "optimized", "newSize" to after.toDouble(), "path" to if (copyDir != null) written.absolutePath else null) +
             (resized?.let { mapOf("width" to it.width, "height" to it.height) } ?: emptyMap())
     }
 
@@ -183,6 +190,34 @@ class ImageCompressModule : Module() {
             throw IOException("Couldn't write the file (${e.message}); the original was put back")
         }
         if (modified > 0) file.setLastModified(modified)
+    }
+
+    /**
+     * Writes [result] into [folder] under [original]'s name (with " (2)", " (3)"… when taken: nothing there is
+     * overwritten) and its date. Written under a temporary name first, so a half-written file never shows.
+     */
+    private fun saveCopy(original: File, result: File, folder: File): File {
+        val dot = original.name.lastIndexOf('.').takeIf { it > 0 } ?: original.name.length
+        val (stem, ext) = original.name.substring(0, dot) to original.name.substring(dot)
+        val part = File(folder, ".${original.name}.${System.nanoTime()}.part")
+        try {
+            FileOutputStream(part).use { stream ->
+                result.inputStream().use { it.copyTo(stream) }
+                stream.fd.sync()
+            }
+            if (part.length() != result.length()) throw IOException("Size check failed")
+            if (original.lastModified() > 0) part.setLastModified(original.lastModified())
+            synchronized(this) {
+                var n = 1
+                var target = File(folder, original.name)
+                while (target.exists()) target = File(folder, "$stem (${++n})$ext")
+                if (!part.renameTo(target)) throw IOException("Couldn't name the copy ${target.name}")
+                return target
+            }
+        } catch (e: IOException) {
+            part.delete()
+            throw IOException("Couldn't write the copy (${e.message})")
+        }
     }
 
     private fun failed(reason: String) = mapOf("status" to "failed", "reason" to reason)

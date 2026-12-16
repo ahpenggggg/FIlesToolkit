@@ -27,7 +27,7 @@ export function downscaleTarget(v: { format: string; width: number; height: numb
 export type JobStatus =
   | { kind: 'pending' }
   | { kind: 'working' }
-  | { kind: 'done'; newSize: number; resized?: { width: number; height: number } }
+  | { kind: 'done'; newSize: number; resized?: { width: number; height: number }; copy?: string }
   | { kind: 'skipped' | 'failed'; reason: string };
 
 /** Counts and bytes saved over the images run, for the summary. */
