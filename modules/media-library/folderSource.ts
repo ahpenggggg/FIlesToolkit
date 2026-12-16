@@ -23,16 +23,16 @@ export function folderSummary(ids: string[] | null, folders: Folder[] | null, in
 /**
  * The photo library as a folder source for the shared picker. Android: the real folder tree of
  * folders that hold photos or videos (and their parents). iOS: albums, which don't nest.
- * 'video' keeps only folders with videos somewhere inside.
+ * 'video' keeps only folders with videos somewhere inside, 'photo' only those with photos.
  */
-export function createMediaFolderSource(kind: 'any' | 'video'): FolderSource {
+export function createMediaFolderSource(kind: 'any' | 'video' | 'photo'): FolderSource {
   let folders: Folder[] = [];
   const byParent = new Map<string, Folder[]>();
   let loaded: Promise<void> | null = null;
 
   const ensure = () =>
     (loaded ??= MediaLibrary.listFolders().then((all) => {
-      folders = kind === 'video' ? all.filter((f) => f.totalVideos > 0) : all;
+      folders = kind === 'video' ? all.filter((f) => f.totalVideos > 0) : kind === 'photo' ? all.filter((f) => f.totalPhotos > 0) : all;
       const ids = new Set(folders.map((f) => f.id));
       for (const f of folders) {
         const cut = f.id.lastIndexOf('/');

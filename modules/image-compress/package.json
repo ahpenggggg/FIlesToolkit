@@ -1,0 +1,10 @@
+{
+  "name": "filetoolkit-image-compress",
+  "version": "1.0.0",
+  "description": "FileToolkit Compress images: lossless PNG (oxipng) and JPEG (mozjpeg jpegtran) optimisation (Android)",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "author": "JP",
+  "homepage": "https://github.com/ahpenggggg"
+}
