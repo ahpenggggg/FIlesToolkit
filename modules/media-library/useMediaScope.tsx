@@ -6,8 +6,8 @@ import { createMediaFolderSource, folderSummary } from './folderSource';
 import { ensureMediaAccess, type Access } from './permissions';
 
 interface Options {
-  /** 'video' lists only folders that hold videos. */
-  kind: 'any' | 'video';
+  /** 'video' lists only folders that hold videos, 'photo' only those with photos. */
+  kind: 'any' | 'video' | 'photo';
   /** null = not chosen yet, [] = all folders. */
   folderIds: string[] | null;
   includeSubfolders: boolean;

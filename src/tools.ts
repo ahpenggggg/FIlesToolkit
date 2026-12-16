@@ -22,7 +22,7 @@ export interface Tool {
   platforms?: ('android' | 'ios')[];
 }
 
-export type ToolKey = 'duplicates' | 'compress' | 'cleaner' | 'folders' | 'files' | 'archives';
+export type ToolKey = 'duplicates' | 'compress' | 'images' | 'cleaner' | 'folders' | 'files' | 'archives';
 
 /** Tool groups, in home screen order: tools of a group sit together. */
 export const TOOL_GROUPS = ['Media cleanup', 'Storage cleanup', 'Organize', 'Archive'] as const;
@@ -46,6 +46,16 @@ export const TOOLS: Tool[] = [
     group: 'Media cleanup',
     icon: 'movie-open-outline',
     tint: { light: '#6A47D1', dark: '#BBA6FF' },
+    platforms: ['android'],
+  },
+  {
+    key: 'images',
+    route: '/images',
+    title: 'Compress images',
+    summary: 'Shrink PNG and JPEG files losslessly, every pixel and detail kept',
+    group: 'Media cleanup',
+    icon: 'image-filter-hdr',
+    tint: { light: '#C2541A', dark: '#FFA57A' },
     platforms: ['android'],
   },
   {

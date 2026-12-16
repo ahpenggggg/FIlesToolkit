@@ -107,7 +107,7 @@ export function ensureAllFilesAccess(): boolean {
   if (hasAllFilesAccess()) return true;
   Alert.alert(
     'Allow all files access',
-    'FileToolkit needs "All files access" to list folders and rename them. Turn it on in Settings, then come back.',
+    'FileToolkit needs "All files access" to read and change files in your storage. Turn it on in Settings, then come back.',
     [
       { text: 'Not now', style: 'cancel' },
       { text: 'Open Settings', onPress: () => FolderAccess.requestAllFilesAccess() },
