@@ -29,7 +29,7 @@ import { toggled } from '@/lib/sets';
 import { useTaskLock } from '@/lib/tasks';
 import { MediaLibrary, trashName, useMediaScope } from '../media-library';
 import { Compressor, type VideoAsset } from './engine';
-import { AUTO_MIN_VIDEO_BYTES, HANDBRAKE, outputSize, skipReason } from './plan';
+import { AUTO_MIN_VIDEO_BYTES, HANDBRAKE, hdrLabel, outputSize, skipReason } from './plan';
 import { DEFAULT_COMPRESS_SETTINGS, type CompressSettings } from './settings';
 
 type JobStatus =
@@ -136,7 +136,12 @@ export default function CompressScreen() {
         setStatus((s) => ({ ...s, [v.id]: { kind: 'working', progress: null } }));
         let st: JobStatus;
         try {
-          const r = await Compressor.compressVideo({ id: v.id, label: `${i + 1} of ${chosen.length}`, codec: settings.codec });
+          const r = await Compressor.compressVideo({
+            id: v.id,
+            label: `${i + 1} of ${chosen.length}`,
+            codec: settings.codec,
+            keepHdr: settings.keepHdr ?? true,
+          });
           if (r.status === 'compressed') {
             const parts = [
               r.codec,
@@ -203,7 +208,9 @@ export default function CompressScreen() {
   const visible = phase === 'browse' ? videos ?? [] : chosen;
   const browsing = phase === 'browse';
   // What rows draw besides the video itself, so the list redraws them when it changes.
-  const rowState = useMemo(() => ({ selected, status, browsing }), [selected, status, browsing]);
+  const codec = settings.codec ?? 'h265';
+  const keepHdr = settings.keepHdr ?? true;
+  const rowState = useMemo(() => ({ selected, status, browsing, codec, keepHdr }), [selected, status, browsing, codec, keepHdr]);
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 4 }}>
@@ -233,6 +240,21 @@ export default function CompressScreen() {
               ? `H.265 (x265) · ${HANDBRAKE.summary}. About a third to half the size of H.264 at the same quality, but 2–3× slower; some old TVs and Windows without the HEVC extension can't play it.`
               : `H.264 (x264) · ${HANDBRAKE.summary}. Plays on everything.`}
           </Txt>
+          <Divider />
+          <ToggleRow
+            label="Keep HDR"
+            icon="brightness-7"
+            subtitle={
+              codec === 'h264'
+                ? 'H.264 here is 8-bit, so HDR videos become normal (SDR) videos. Choose H.265 to keep HDR.'
+                : keepHdr
+                  ? 'HDR videos stay HDR: 10-bit H.265 with their HDR info, so highlights stay bright on HDR screens. A little slower.'
+                  : "HDR videos become normal (SDR) videos: they look right on any screen and come out a little smaller, but lose HDR's bright highlights."
+            }
+            value={codec === 'h265' && keepHdr}
+            disabled={codec === 'h264'}
+            onChange={(v) => setSettings((s) => ({ ...s, keepHdr: v }))}
+          />
           <Divider />
           <ToggleRow
             label="Delete originals"
@@ -323,6 +345,7 @@ export default function CompressScreen() {
             v={item}
             skip={skips.get(item.id) ?? null}
             status={status[item.id] ?? PENDING}
+            hdr={hdrLabel(item, codec, keepHdr)}
             selected={selected.has(item.id)}
             editable={browsing}
             onToggle={toggle}
@@ -409,6 +432,7 @@ const VideoRow = memo(function VideoRow({
   v,
   skip,
   status,
+  hdr,
   selected,
   editable,
   onToggle,
@@ -416,6 +440,8 @@ const VideoRow = memo(function VideoRow({
   v: VideoAsset;
   skip: string | null;
   status: JobStatus;
+  /** What happens to it if it's HDR. */
+  hdr: string | null;
   selected: boolean;
   editable: boolean;
   onToggle: (id: string) => void;
@@ -441,13 +467,13 @@ const VideoRow = memo(function VideoRow({
         <Txt v="caption" color={c.muted}>
           {[bytes(v.size), short > 0 ? `${short}p` : null, duration(v.durationMs)].filter(Boolean).join(' · ')}
         </Txt>
-        <StatusLine v={v} skip={skip} status={status} />
+        <StatusLine v={v} skip={skip} status={status} hdr={hdr} />
       </View>
     </Pressable>
   );
 });
 
-function StatusLine({ v, skip, status }: { v: VideoAsset; skip: string | null; status: JobStatus }) {
+function StatusLine({ v, skip, status, hdr }: { v: VideoAsset; skip: string | null; status: JobStatus; hdr: string | null }) {
   const c = usePalette();
   switch (status.kind) {
     case 'pending': {
@@ -459,7 +485,7 @@ function StatusLine({ v, skip, status }: { v: VideoAsset; skip: string | null; s
         );
       }
       const out = outputSize(v);
-      return <Txt v="caption" color={c.accent} style={{ fontWeight: '700' }}>{`→ ${out.width}×${out.height} · RF ${HANDBRAKE.rf}`}</Txt>;
+      return <Txt v="caption" color={c.accent} style={{ fontWeight: '700' }}>{[`→ ${out.width}×${out.height}`, `RF ${HANDBRAKE.rf}`, hdr].filter(Boolean).join(' · ')}</Txt>;
     }
     case 'working': {
       const p = status.progress;

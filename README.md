@@ -152,11 +152,12 @@ One fixed **High quality** preset, aimed at looking like the original at a fract
 | Picture | same resolution as the source (odd sides rounded down to even, which 4:2:0 needs) |
 | Frame rate | same as the source |
 | Audio | AAC 128 kbps stereo |
+| HDR (HDR10 / PQ, HLG) | **Keep HDR** on (default, H.265 only): 10-bit H.265 Main10 with the source's transfer, BT.2020 colours and, for HDR10, its mastering display and light levels. Off, or with H.264: tone-mapped to BT.709 SDR (highlights above 75% of SDR white roll off smoothly, hues kept, BT.2020 colours clipped to BT.709) |
 | Container | MP4, rotation kept |
 
 aq-mode 3 (auto-variance, biased to dark areas) keeps shadows and smooth skin from banding or smearing. Preset *medium* gives files about 10–15% smaller than *fast* at the same quality, at roughly twice the encoding time. Expect a 1080p video to take several minutes per minute of video; very long videos (hours) are better done on a computer with HandBrake.
 
-Constant quality (RF) means the bitrate follows the picture: busy scenes get more bits, still ones fewer, so sizes vary from video to video. A result is only kept if it saves at least 1 MB and 10%, and it passes a duration and picture check; HDR videos are skipped for now. Phones decode with the hardware decoder and encode on the CPU, so it is slow. Compressing runs in a foreground service with a progress notification and a wake lock, so it carries on in the background or with the screen off.
+Constant quality (RF) means the bitrate follows the picture: busy scenes get more bits, still ones fewer, so sizes vary from video to video. A result is only kept if it saves at least 1 MB and 10%, and it passes a duration and picture check. Phones decode with the hardware decoder and encode on the CPU, so it is slow. Compressing runs in a foreground service with a progress notification and a wake lock, so it carries on in the background or with the screen off.
 
 **Why H.265 is the default:** on five phone videos (tested with the earlier 720p settings: desktop ffmpeg, both preset *fast* at CRF 26) x265 scored the same VMAF as x264 (within 1.5 points) with files **33–61% smaller**, but took 1.6–4× as long to encode. H.265 plays on Android 5+, iPhones, Macs and modern TVs; Windows needs the free *HEVC Video Extensions* and some old TVs can't play it, which is what the H.264 option is for.
 

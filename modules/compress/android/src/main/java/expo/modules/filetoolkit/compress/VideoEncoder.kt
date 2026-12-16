@@ -23,13 +23,22 @@ interface VideoEncoder : AutoCloseable {
     /** The MP4 track's format, with the codec's headers as csd. */
     fun trackFormat(width: Int, height: Int): MediaFormat
 
-    /** Encodes a decoded frame; null while the encoder is still holding frames back (for B-frames). */
+    /**
+     * Encodes a decoded frame; null while the encoder is still holding frames back (for B-frames). [bytes] is 1 for
+     * 8-bit samples, 2 for 10-bit P010.
+     */
     fun encode(
         y: ByteBuffer, yOffset: Int, yRowStride: Int,
-        u: ByteBuffer, uOffset: Int, v: ByteBuffer, vOffset: Int, uvRowStride: Int, uvPixelStride: Int,
+        u: ByteBuffer, uOffset: Int, v: ByteBuffer, vOffset: Int, uvRowStride: Int, uvPixelStride: Int, bytes: Int,
         width: Int, height: Int, ptsUs: Long, out: ByteBuffer,
     ): Packet?
 
     /** The frames still held back after the last input, one at a time; null when done. */
     fun flush(out: ByteBuffer): Packet?
 }
+
+/**
+ * HDR to keep: the transfer (16 PQ / HDR10, 18 HLG) and, for HDR10, the mastering display
+ * ("G(x,y)B(x,y)R(x,y)WP(x,y)L(max,min)", as x265 takes it) and content light levels, when the source has them.
+ */
+data class Hdr10(val transfer: Int, val masterDisplay: String?, val maxCll: Int, val maxFall: Int)

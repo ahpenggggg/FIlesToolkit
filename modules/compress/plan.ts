@@ -21,11 +21,16 @@ export function outputSize(v: VideoAsset): { width: number; height: number } {
   return { width: even(turned ? ch : cw), height: even(turned ? cw : ch) };
 }
 
+/** What happens to an HDR video: kept (10-bit H.265) or turned into SDR; null for SDR videos. */
+export function hdrLabel(v: Pick<VideoAsset, 'hdr'>, codec: 'h265' | 'h264', keepHdr: boolean): string | null {
+  if (!v.hdr) return null;
+  return keepHdr && codec === 'h265' ? 'HDR kept' : 'HDR → SDR';
+}
+
 /** Why a video can't be compressed, or null. */
 export function skipReason(v: VideoAsset): string | null {
   if (!v.readable) return "Can't read video";
   if ((v.probedDurationMs || v.durationMs) <= 0) return 'Unknown duration';
-  if (v.hdr) return "HDR video isn't supported yet";
   return null;
 }
 

@@ -10,7 +10,7 @@ export interface VideoAsset extends MediaAsset {
   videoBitrate: number;
   /** Video codec MIME type, when known. */
   videoCodec?: string | null;
-  /** HDR (HLG or HDR10): not supported yet. */
+  /** HDR (HLG or HDR10): kept as HDR or turned into SDR, see CompressOptions.keepHdr. */
   hdr?: boolean;
   /** 0 / 90 / 180 / 270 */
   rotation: number;
@@ -33,6 +33,8 @@ export interface CompressOptions {
   label: string;
   /** 'h265' (x265, default) or 'h264' (x264). */
   codec?: 'h265' | 'h264';
+  /** HDR videos stay HDR (H.265 only: 10-bit Main10); otherwise they become SDR. Default true. */
+  keepHdr?: boolean;
 }
 
 export type CompressResult =

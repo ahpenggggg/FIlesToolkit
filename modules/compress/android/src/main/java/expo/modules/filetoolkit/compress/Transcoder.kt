@@ -9,6 +9,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.os.Build
+import android.util.Log
 import expo.modules.filetoolkit.medialibrary.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -46,7 +48,8 @@ object HandBrake {
 }
 
 sealed interface EncodeOutcome {
-    data class Done(val file: File, val review: String?, val match: Double?, val width: Int, val height: Int) : EncodeOutcome
+    /** [hdr]: what happened to an HDR video ("HDR kept" or "HDR → SDR"), null for SDR. */
+    data class Done(val file: File, val review: String?, val match: Double?, val width: Int, val height: Int, val hdr: String? = null) : EncodeOutcome
     data class Skipped(val reason: String) : EncodeOutcome
     data class Failed(val reason: String) : EncodeOutcome
 }
@@ -56,9 +59,17 @@ class Unsupported(message: String) : Exception(message)
 
 object Transcoder {
 
+    private const val TAG = "FTCompress"
+    const val TRANSFER_PQ = 16
+    const val TRANSFER_HLG = 18
+    /** ImageFormat.YCBCR_P010 (Android 12+): 10-bit samples in 16 bits. */
+    private const val IMAGE_P010 = 0x36
+
     data class Info(
         val width: Int, val height: Int, val rotation: Int, val fps: Double, val videoBitrate: Long, val durationMs: Long,
         val mime: String, val hdr: Boolean,
+        /** The HDR transfer as x265 numbers it: 16 PQ (HDR10), 18 HLG; 0 for SDR. */
+        val transfer: Int = 0,
     )
 
     /** Normalised low-res SSIM below this means "unsure": saved as a review copy, original kept. */
@@ -67,14 +78,16 @@ object Transcoder {
     /** Share of the progress bar for the audio pass (it's quick next to the video). */
     private const val AUDIO_PROGRESS = 0.04f
 
-    /** Compresses [item] into [workDir]/out.mp4 and checks the result. */
-    suspend fun encode(ctx: Context, item: MediaItem, workDir: File, codec: Codec, onProgress: (Float) -> Unit): EncodeOutcome =
+    /**
+     * Compresses [item] into [workDir]/out.mp4 and checks the result. HDR is kept ([keepHdr], H.265 only: 10-bit
+     * Main10 with its HDR tags) or tone-mapped to SDR.
+     */
+    suspend fun encode(ctx: Context, item: MediaItem, workDir: File, codec: Codec, keepHdr: Boolean, onProgress: (Float) -> Unit): EncodeOutcome =
         withContext(Dispatchers.Default) {
             val info = probe(ctx, item) ?: return@withContext EncodeOutcome.Failed("Can't read video")
-            if (info.hdr) return@withContext EncodeOutcome.Skipped("HDR video isn't supported yet")
             val out = File(workDir, "out.mp4").apply { delete() }
             val (outW, outH) = try {
-                transcode(ctx, item, info, workDir, out, codec, onProgress)
+                transcode(ctx, item, info, workDir, out, codec, keepHdr && codec == Codec.H265, onProgress)
             } catch (e: Unsupported) {
                 out.delete()
                 return@withContext EncodeOutcome.Skipped(e.message ?: "Not supported")
@@ -101,11 +114,14 @@ object Transcoder {
             val review = if (q != null && q < MIN_FRAME_MATCH) {
                 "Auto-check unsure (match ${"%.2f".format(q)}) — compare before deleting the original"
             } else null
-            EncodeOutcome.Done(out, review, q, outW, outH)
+            val hdr = if (!info.hdr) null else if (keepHdr && codec == Codec.H265) "HDR kept" else "HDR → SDR"
+            EncodeOutcome.Done(out, review, q, outW, outH, hdr)
         }
 
     /** Decode → scale → x265 / x264 → MP4, with the audio re-encoded first. Returns the output size. */
-    private suspend fun transcode(ctx: Context, item: MediaItem, info: Info, workDir: File, out: File, codec: Codec, onProgress: (Float) -> Unit): Pair<Int, Int> {
+    private suspend fun transcode(
+        ctx: Context, item: MediaItem, info: Info, workDir: File, out: File, codec: Codec, keepHdr: Boolean, onProgress: (Float) -> Unit,
+    ): Pair<Int, Int> {
         val audioFile = File(workDir, "audio.tmp").apply { delete() }
         val audio = try {
             AudioTrack.prepare(ctx, item, audioFile) { onProgress(it * AUDIO_PROGRESS) }
@@ -142,19 +158,47 @@ object Transcoder {
                 format.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
 
             val fpsNum = (info.fps * 1000).roundToInt()
+            // HDR stays HDR (10-bit, H.265) or becomes BT.709 SDR; SDR goes through as it is.
+            val hdr = if (info.hdr && keepHdr) hdr10(info.transfer, format) else null
+            val toneMapFrom = if (info.hdr && hdr == null) info.transfer else 0
+            val outMatrix = if (hdr != null) 3 else if (toneMapFrom != 0) 1 else colorMatrix
+            val outFull = if (toneMapFrom != 0) false else fullRange
             val enc: VideoEncoder = when (codec) {
-                Codec.H265 -> X265(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, colorMatrix, fullRange)
-                Codec.H264 -> X264(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, colorMatrix, fullRange)
+                Codec.H265 -> X265(outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, outMatrix, outFull, hdr, toneMapFrom, fullRange)
+                Codec.H264 -> X264(
+                    outW, outH, fpsNum, 1000, HandBrake.RF, HandBrake.PRESET, HandBrake.PROFILE, HandBrake.LEVEL, outMatrix, outFull,
+                    toneMapFrom, fullRange,
+                )
             }.also { encoder = it }
 
             val dec = MediaCodec.createDecoderByType(mime).also { decoder = it }
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, decoderColorFormat(dec, mime, info.hdr))
             dec.configure(format, null, null, 0)
             dec.start()
 
             val mux = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
             if (info.rotation != 0) mux.setOrientationHint(info.rotation)
-            val videoTrack = mux.addTrack(enc.trackFormat(outW, outH))
+            val trackFormat = enc.trackFormat(outW, outH).apply {
+                when {
+                    hdr != null -> {
+                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                        setInteger(
+                            MediaFormat.KEY_COLOR_TRANSFER,
+                            if (hdr.transfer == TRANSFER_PQ) MediaFormat.COLOR_TRANSFER_ST2084 else MediaFormat.COLOR_TRANSFER_HLG,
+                        )
+                        setInteger(MediaFormat.KEY_COLOR_RANGE, if (fullRange) MediaFormat.COLOR_RANGE_FULL else MediaFormat.COLOR_RANGE_LIMITED)
+                        if (format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) {
+                            setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, format.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO))
+                        }
+                    }
+                    toneMapFrom != 0 -> {
+                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                    }
+                }
+            }
+            val videoTrack = mux.addTrack(trackFormat)
             val audioTrack = audio?.let { mux.addTrack(it.format) }
             mux.start()
             muxerStarted = true
@@ -171,6 +215,7 @@ object Transcoder {
             }
 
             val decoded = MediaCodec.BufferInfo()
+            var loggedFormat = false
             val durationUs = max(1L, info.durationMs * 1000)
             var inputDone = false
             var outputDone = false
@@ -195,16 +240,24 @@ object Transcoder {
                 if (decoded.size > 0) {
                     val image = dec.getOutputImage(o) ?: throw Unsupported("The decoder gave no picture")
                     image.use {
-                        if (it.format != ImageFormat.YUV_420_888) throw Unsupported("This video's colour format isn't supported yet")
+                        if (it.format != ImageFormat.YUV_420_888 && it.format != IMAGE_P010) {
+                            throw Unsupported("This video's colour format isn't supported yet")
+                        }
                         val crop = it.cropRect
                         val (yp, up, vp) = it.planes
+                        // 10-bit P010: 16-bit samples.
+                        val bytes = if (it.format == IMAGE_P010 || yp.pixelStride == 2) 2 else 1
+                        if (!loggedFormat) {
+                            loggedFormat = true
+                            Log.i(TAG, "decoder ${dec.name}: image ${it.format}, bytes=$bytes, y stride ${yp.pixelStride}/${yp.rowStride}, uv stride ${up.pixelStride}/${up.rowStride}, hdr=${info.hdr} keep=${hdr != null} toneMap=$toneMapFrom")
+                        }
                         val w = crop.width() and 1.inv()
                         val h = crop.height() and 1.inv()
                         enc.encode(
                             yp.buffer, crop.top * yp.rowStride + crop.left * yp.pixelStride, yp.rowStride,
                             up.buffer, (crop.top / 2) * up.rowStride + (crop.left / 2) * up.pixelStride,
                             vp.buffer, (crop.top / 2) * vp.rowStride + (crop.left / 2) * vp.pixelStride,
-                            up.rowStride, up.pixelStride, w, h, pts, packet,
+                            up.rowStride, up.pixelStride, bytes, w, h, pts, packet,
                         )?.let(::write)
                     }
                     onProgress(AUDIO_PROGRESS + (1 - AUDIO_PROGRESS) * (pts.toFloat() / durationUs).coerceIn(0f, 0.99f))
@@ -231,6 +284,35 @@ object Transcoder {
         }
     }
 
+    /**
+     * What to ask the decoder for: 10-bit P010 for HDR where it says it can give it (Android 13+), so HDR keeps its
+     * 10 bits; otherwise the flexible YUV 4:2:0 every decoder gives (8-bit, or P010 on some decoders anyway).
+     */
+    private fun decoderColorFormat(dec: MediaCodec, mime: String, hdr: Boolean): Int {
+        val flexible = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+        if (!hdr || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return flexible
+        val formats = runCatching { dec.codecInfo.getCapabilitiesForType(mime).colorFormats }.getOrNull() ?: return flexible
+        val p010 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUVP010
+        return if (p010 in formats) p010 else flexible
+    }
+
+    /**
+     * HDR to keep. For HDR10 the source's mastering display and light levels come along: Android's static info is
+     * CTA-861.3 type 1, little-endian: R, G, B and white point x/y (0.00002), max (cd/m²) and min (0.0001 cd/m²)
+     * luminance, MaxCLL, MaxFALL.
+     */
+    private fun hdr10(transfer: Int, format: MediaFormat): Hdr10 {
+        val info = if (format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) format.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO) else null
+        if (transfer != TRANSFER_PQ || info == null || info.remaining() < 25) return Hdr10(transfer, null, 0, 0)
+        val b = info.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        if (b.get().toInt() != 0) return Hdr10(transfer, null, 0, 0)
+        val v = IntArray(12) { b.short.toInt() and 0xFFFF }
+        val display = if (v[8] > 0) {
+            "G(${v[2]},${v[3]})B(${v[4]},${v[5]})R(${v[0]},${v[1]})WP(${v[6]},${v[7]})L(${v[8].toLong() * 10000},${v[9]})"
+        } else null
+        return Hdr10(transfer, display, v[10], v[11])
+    }
+
     /** The picture's width or height without decoder padding (1920×1088 streams show 1920×1080). */
     private fun visibleSize(f: MediaFormat, key: String, cropStart: String, cropEnd: String): Int =
         if (f.containsKey(cropStart) && f.containsKey(cropEnd)) f.getInteger(cropEnd) - f.getInteger(cropStart) + 1
@@ -255,9 +337,12 @@ object Transcoder {
                 val dur = if (durMs > 0) durMs else item.durationMs
                 val br = if (f.containsKey(MediaFormat.KEY_BIT_RATE)) f.getInteger(MediaFormat.KEY_BIT_RATE).toLong() else 0L
                 val vbr: Long = if (br > 0) br else if (dur > 0) ((item.size * 8 * 1000.0 / dur) - 192_000).toLong().coerceAtLeast(0L) else 0L
-                val transfer = if (f.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
-                val hdr = transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG
-                return@runCatching Info(w, h, ((rotation % 360) + 360) % 360, fps, vbr, dur, mime, hdr)
+                val transfer = when (if (f.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0) {
+                    MediaFormat.COLOR_TRANSFER_ST2084 -> TRANSFER_PQ
+                    MediaFormat.COLOR_TRANSFER_HLG -> TRANSFER_HLG
+                    else -> 0
+                }
+                return@runCatching Info(w, h, ((rotation % 360) + 360) % 360, fps, vbr, dur, mime, transfer != 0, transfer)
             }
             null
         } finally {

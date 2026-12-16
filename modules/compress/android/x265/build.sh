@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds x265 (the H.265 / HEVC encoder HandBrake uses) as static libraries for the app's ABIs.
+# Builds x265 (the H.265 / HEVC encoder HandBrake uses) as static libraries for the app's ABIs, each holding the
+# 8-bit and the 10-bit (Main10) encoder.
 #   modules/compress/android/x265/build.sh <x265 source dir (the one holding source/)> [ndk dir]
 # Output: <abi>/lib/libx265.a and <abi>/include/x265.h, x265_config.h next to this script.
 # Source used: x265 4.1 release tarball (https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.1.tar.gz).
@@ -40,26 +41,45 @@ API=30
 CMAKE=${CMAKE:-$HOME/Library/Android/sdk/cmake/3.22.1/bin/cmake}
 NINJA=$(dirname "$CMAKE")/ninja
 
-build() {
-  local abi=$1
-  shift
-  echo "== $abi"
-  local dir
-  dir=$(mktemp -d)
+TOOLS="$NDK/toolchains/llvm/prebuilt/$(uname -s | tr A-Z a-z)-x86_64/bin"
+
+# Configures and builds one x265 into [dir]: configure <abi> <dir> [cmake options].
+configure() {
+  local abi=$1 dir=$2
+  shift 2
   "$CMAKE" -S "$SRC" -B "$dir" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$API" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$dir/install" -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DENABLE_LIBNUMA=OFF -DHIGH_BIT_DEPTH=OFF \
+    -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DENABLE_LIBNUMA=OFF \
     "$@" >"$dir/configure.log" 2>&1 || { tail -30 "$dir/configure.log"; exit 1; }
   "$CMAKE" --build "$dir" -j8 >"$dir/build.log" 2>&1 || { grep -m20 -i error "$dir/build.log"; exit 1; }
-  "$CMAKE" --install "$dir" >/dev/null
+}
+
+# One library per ABI holding both encoders, as x265's multilib build does: 8-bit (SDR) and 10-bit (Main10, for
+# HDR), the 10-bit one in its own namespace, reached through x265_api_get(10).
+build() {
+  local abi=$1
+  shift
+  echo "== $abi"
+  local d10 d8
+  d10=$(mktemp -d)
+  d8=$(mktemp -d)
+  configure "$abi" "$d10" "$@" -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF
+  configure "$abi" "$d8" "$@" -DHIGH_BIT_DEPTH=OFF -DLINKED_10BIT=ON
+  "$CMAKE" --install "$d8" >/dev/null
   rm -rf "$OUT/$abi"
   mkdir -p "$OUT/$abi/lib" "$OUT/$abi/include"
-  cp "$dir/install/lib/libx265.a" "$OUT/$abi/lib/"
-  "$NDK/toolchains/llvm/prebuilt/$(uname -s | tr A-Z a-z)-x86_64/bin/llvm-strip" --strip-debug "$OUT/$abi/lib/libx265.a"
-  cp "$dir/install/include/"x265*.h "$OUT/$abi/include/"
-  rm -rf "$dir"
+  "$TOOLS/llvm-ar" -M <<EOF
+CREATE $OUT/$abi/lib/libx265.a
+ADDLIB $d8/install/lib/libx265.a
+ADDLIB $d10/libx265.a
+SAVE
+END
+EOF
+  "$TOOLS/llvm-strip" --strip-debug "$OUT/$abi/lib/libx265.a"
+  cp "$d8/install/include/"x265*.h "$OUT/$abi/include/"
+  rm -rf "$d10" "$d8"
 }
 
 # Phones: Arm assembly on (Neon; newer instructions are picked at run time).

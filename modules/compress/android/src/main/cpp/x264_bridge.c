@@ -1,18 +1,19 @@
 // JNI bridge to x264: HandBrake's H.264 encoder.
-// Frames arrive as the decoder's YUV 4:2:0 planes; scaler.h fits them to the output size with Lanczos-3
-// (what HandBrake uses) and x264 encodes them at constant quality.
+// Frames arrive as the decoder's YUV 4:2:0 planes (8-bit, or 10-bit P010); hdr.h tone-maps HDR to SDR (or narrows
+// 10-bit SDR), scaler.h fits them to the output size with Lanczos-3 (what HandBrake uses) and x264 encodes them at
+// constant quality.
 #include <jni.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "x264.h"
-#include "scaler.h"
+#include "hdr.h"
 
 typedef struct {
   x264_t *enc;
   x264_picture_t pic;
-  Scaler scaler;
+  Input8 input;
 } Encoder;
 
 /** Writes x264's NAL units (Annex B, with start codes) into [out]; returns the byte count or -1 if it doesn't fit. */
@@ -41,7 +42,8 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeOpen(J
                                                                                jint height, jint fpsNum, jint fpsDen,
                                                                                jfloat crf, jstring preset,
                                                                                jstring profile, jint level,
-                                                                               jint colorMatrix, jboolean fullRange) {
+                                                                               jint colorMatrix, jboolean fullRange,
+                                                                               jint toneMapFrom, jboolean sourceFullRange) {
   x264_param_t p;
   const char *presetName = (*env)->GetStringUTFChars(env, preset, NULL);
   int bad = x264_param_default_preset(&p, presetName, NULL);
@@ -89,11 +91,14 @@ JNIEXPORT jlong JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeOpen(J
 
   Encoder *e = calloc(1, sizeof(Encoder));
   if (!e) return 0;
-  e->scaler.width = width;
-  e->scaler.height = height;
+  e->input.scaler.width = width;
+  e->input.scaler.height = height;
+  // HDR becomes BT.709 SDR (see hdr.h).
+  if (toneMapFrom) e->input.tm = tonemap_new(toneMapFrom, sourceFullRange);
   e->enc = x264_encoder_open(&p);
-  if (!e->enc || x264_picture_alloc(&e->pic, X264_CSP_I420, width, height) < 0) {
+  if (!e->enc || (toneMapFrom && !e->input.tm) || x264_picture_alloc(&e->pic, X264_CSP_I420, width, height) < 0) {
     if (e->enc) x264_encoder_close(e->enc);
+    input8_free(&e->input);
     free(e);
     return 0;
   }
@@ -120,21 +125,23 @@ JNIEXPORT jobjectArray JNICALL Java_expo_modules_filetoolkit_compress_X264_nativ
 }
 
 /**
- * Encodes one decoded frame. The planes are the decoder's (crop applied by the caller's offsets).
+ * Encodes one decoded frame. The planes are the decoder's (crop applied by the caller's offsets); [bytes] is 1 for
+ * 8-bit samples, 2 for 10-bit P010.
  * Returns the bytes written to [outBuf] (0 while x264 is still buffering frames, -1 on error) and fills
  * [meta] with pts, dts (µs) and keyframe.
  */
 JNIEXPORT jint JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeEncode(
     JNIEnv *env, jclass cls, jlong handle, jobject yBuf, jint yOffset, jint yRowStride, jobject uBuf, jint uOffset,
-    jobject vBuf, jint vOffset, jint uvRowStride, jint uvPixelStride, jint srcW, jint srcH, jlong ptsUs, jobject outBuf,
-    jlongArray meta) {
+    jobject vBuf, jint vOffset, jint uvRowStride, jint uvPixelStride, jint bytes, jint srcW, jint srcH, jlong ptsUs,
+    jobject outBuf, jlongArray meta) {
   Encoder *e = (Encoder *)(intptr_t)handle;
   const uint8_t *y = (const uint8_t *)(*env)->GetDirectBufferAddress(env, yBuf) + yOffset;
   const uint8_t *u = (const uint8_t *)(*env)->GetDirectBufferAddress(env, uBuf) + uOffset;
   const uint8_t *v = (const uint8_t *)(*env)->GetDirectBufferAddress(env, vBuf) + vOffset;
   x264_image_t *img = &e->pic.img;
   int stride[3] = {img->i_stride[0], img->i_stride[1], img->i_stride[2]};
-  if (scale_frame(&e->scaler, y, yRowStride, u, v, uvRowStride, uvPixelStride, srcW, srcH, img->plane, stride) < 0) return -1;
+  if (input8_frame(&e->input, y, yRowStride, bytes, u, v, uvRowStride, uvPixelStride, srcW, srcH, img->plane, stride) < 0)
+    return -1;
   e->pic.i_pts = ptsUs;
   e->pic.i_type = X264_TYPE_AUTO;
   x264_picture_t out;
@@ -163,7 +170,7 @@ JNIEXPORT jint JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeFlush(J
 JNIEXPORT void JNICALL Java_expo_modules_filetoolkit_compress_X264_nativeClose(JNIEnv *env, jclass cls, jlong handle) {
   Encoder *e = (Encoder *)(intptr_t)handle;
   if (!e) return;
-  scalers_free(&e->scaler);
+  input8_free(&e->input);
   x264_picture_clean(&e->pic);
   x264_encoder_close(e->enc);
   free(e);
