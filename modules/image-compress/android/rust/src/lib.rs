@@ -1,56 +1,51 @@
 //! FileToolkit Image compressor, called from Kotlin (expo.modules.filetoolkit.imagecompress.Optimizer).
 //!
-//! Both optimisers are lossless: every pixel and every piece of metadata stays as it was.
-//! - PNG: oxipng, keeping every chunk and nothing that changes how the image shows (interlacing, transparent
-//!   colours, 16-bit precision, colour profiles). The result is decoded and compared with the original pixel by
-//!   pixel at 16-bit precision, and every chunk that affects display must be there unchanged.
-//! - JPEG: mozjpeg's jpegtran, copying the DCT coefficients and all markers, then reading the result back to check
-//!   every coefficient is the same (src/jpegopt.c).
+//! Lossless unless a JPEG is to be downscaled: every pixel stays as it was.
+//! - PNG: oxipng, keeping nothing out that changes how the image shows (interlacing, transparent colours, 16-bit
+//!   precision, colour profiles). The result is decoded and compared with the original pixel by pixel at 16-bit
+//!   precision, and every chunk that affects display must be there unchanged.
+//! - JPEG (src/jpeg.rs): mozjpeg's jpegtran, copying the DCT coefficients and all markers, then reading the result
+//!   back to check every coefficient is the same (src/jpegopt.c). Extra pictures stored after the main one (HDR gain
+//!   maps, depth maps) are carried over. Pictures bigger than asked are downscaled and saved again at high quality.
+//! - Stripping metadata keeps the date and everything that affects how the picture shows (orientation, colour
+//!   profile, HDR), and drops the rest (location, camera, comments, editing history, thumbnails).
 //!
 //! Each reads the file at `input` and writes the result to `output`. Errors are thrown as java.io.IOException.
 
-use std::ffi::{c_char, c_int, c_uchar, c_ulong, CStr};
+use std::ffi::c_int;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use jni::objects::{JClass, JString};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 // Links mozjpeg (built by mozjpeg-sys) for src/jpegopt.c.
 use mozjpeg_sys as _;
 
-extern "C" {
-    fn ft_jpeg_optimize(
-        input: *const c_uchar,
-        input_len: c_ulong,
-        out: *mut *mut c_uchar,
-        out_len: *mut c_ulong,
-        message: *mut c_char,
-        message_len: c_int,
-    ) -> c_int;
-    fn ft_jpeg_free(buffer: *mut c_uchar);
-}
+mod exif;
+pub mod jpeg;
 
 /// Runs [work] with the two paths; Ok is 0, an error or a panic throws an IOException (and returns -1).
-fn run(env: &mut JNIEnv, input: JString, output: JString, work: impl FnOnce(PathBuf, PathBuf) -> Result<(), String>) -> jint {
+fn run<T>(env: &mut JNIEnv, input: JString, output: JString, failed: T, work: impl FnOnce(PathBuf, PathBuf) -> Result<T, String>) -> T {
     let paths = (|| -> jni::errors::Result<(String, String)> { Ok((env.get_string(&input)?.into(), env.get_string(&output)?.into())) })();
     let (input, output) = match paths {
         Ok(p) => p,
-        Err(_) => return -1, // a Java exception is already pending
+        Err(_) => return failed, // a Java exception is already pending
     };
     let result = catch_unwind(AssertUnwindSafe(|| work(PathBuf::from(input), PathBuf::from(output))))
         .unwrap_or_else(|_| Err("The optimiser stopped on this file, or its result didn't match the original".into()));
     match result {
-        Ok(()) => 0,
+        Ok(v) => v,
         Err(message) => {
             let _ = env.throw_new("java/io/IOException", message);
-            -1
+            failed
         }
     }
 }
 
-/// oxipng at [level] (oxipng's presets, 0–6), multi-threaded, giving up after [timeoutSeconds] (0 = never).
+/// oxipng at [level] (oxipng's presets, 0–6), multi-threaded, giving up after [timeoutSeconds] (0 = never);
+/// [strip] drops metadata but the date.
 #[no_mangle]
 pub extern "system" fn Java_expo_modules_filetoolkit_imagecompress_Optimizer_nativePng(
     mut env: JNIEnv,
@@ -59,14 +54,20 @@ pub extern "system" fn Java_expo_modules_filetoolkit_imagecompress_Optimizer_nat
     output: JString,
     level: jint,
     timeout_seconds: jint,
+    strip: jboolean,
 ) -> jint {
-    run(&mut env, input, output, |input, output| optimize_png(input, output, level, timeout_seconds))
+    run(&mut env, input, output, -1, |input, output| optimize_png(input, output, level, timeout_seconds, strip == JNI_TRUE).map(|_| 0))
 }
 
 /// See nativePng.
-pub fn optimize_png(input: PathBuf, output: PathBuf, level: i32, timeout_seconds: i32) -> Result<(), String> {
-    let data = std::fs::read(&input).map_err(|e| e.to_string())?;
-    let original = chunks(&data)?;
+pub fn optimize_png(input: PathBuf, output: PathBuf, level: i32, timeout_seconds: i32, strip: bool) -> Result<(), String> {
+    let mut data = std::fs::read(&input).map_err(|e| e.to_string())?;
+    let mut original = chunks(&data)?;
+    if strip {
+        // The stripped file is the reference everything below is checked against.
+        original = strip_png(original);
+        data = write_png(&original);
+    }
     let mut opts = oxipng::Options::from_preset(level.clamp(0, 6) as u8);
     // Keep every chunk: colour profile, gamma, dates, text, everything.
     opts.strip = oxipng::StripChunks::None;
@@ -99,18 +100,46 @@ pub fn optimize_png(input: PathBuf, output: PathBuf, level: i32, timeout_seconds
 /// when the profile in it is the same.
 fn keep_profile(original: &[Chunk], result: &[u8]) -> Result<Vec<u8>, String> {
     let Some(want) = original.iter().find(|c| &c.name == b"iCCP") else { return Ok(result.to_vec()) };
-    let mut out = result[..8].to_vec();
-    for c in chunks(result)? {
-        let data = if &c.name == b"iCCP" && c.data != want.data && same_profile(want, &c) { &want.data } else { &c.data };
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let mut list = chunks(result)?;
+    for c in list.iter_mut() {
+        if &c.name == b"iCCP" && c.data != want.data && same_profile(want, c) {
+            c.data = want.data.clone();
+        }
+    }
+    Ok(write_png(&list))
+}
+
+fn write_png(list: &[Chunk]) -> Vec<u8> {
+    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    for c in list {
+        out.extend_from_slice(&(c.data.len() as u32).to_be_bytes());
         let mut crc = crc32fast::Hasher::new();
         crc.update(&c.name);
-        crc.update(data);
+        crc.update(&c.data);
         out.extend_from_slice(&c.name);
-        out.extend_from_slice(data);
+        out.extend_from_slice(&c.data);
         out.extend_from_slice(&crc.finalize().to_be_bytes());
     }
-    Ok(out)
+    out
+}
+
+/// Without text (but the creation date), XMP and EXIF (but orientation and dates). Every chunk that affects how
+/// the image shows stays; so does tIME, the last-modified date.
+fn strip_png(list: Vec<Chunk>) -> Vec<Chunk> {
+    list.into_iter()
+        .filter_map(|mut c| match &c.name {
+            b"tEXt" | b"zTXt" | b"iTXt" => {
+                let key = c.data.split(|&b| b == 0).next().unwrap_or_default();
+                let date = key.eq_ignore_ascii_case(b"Creation Time") || key.starts_with(b"date:");
+                date.then_some(c)
+            }
+            b"eXIf" => {
+                c.data = exif::minimal(&c.data, false)?;
+                Some(c)
+            }
+            _ => Some(c),
+        })
+        .collect()
 }
 
 /// Every pixel of every frame decodes to exactly the same colour, at 16-bit precision (an 8-bit value v counts as
@@ -224,36 +253,30 @@ fn same_profile(a: &Chunk, b: &Chunk) -> bool {
     matches!((profile(&a.data), profile(&b.data)), (Some(x), Some(y)) if x == y)
 }
 
-/// mozjpeg's lossless jpegtran: optimised Huffman tables, progressive scans, all markers kept.
+/// A JPEG, losslessly unless its long edge is over [maxEdge] (0: never), when it is downscaled to it and saved at
+/// [quality]. [strip] drops metadata but the date; [keepHdr] keeps HDR gain maps. Returns 0, or the new size as
+/// width << 32 | height when downscaled.
 #[no_mangle]
 pub extern "system" fn Java_expo_modules_filetoolkit_imagecompress_Optimizer_nativeJpeg(
     mut env: JNIEnv,
     _class: JClass,
     input: JString,
     output: JString,
-) -> jint {
-    run(&mut env, input, output, optimize_jpeg)
+    max_edge: jint,
+    quality: jint,
+    strip: jboolean,
+    keep_hdr: jboolean,
+) -> jlong {
+    let o = jpeg::Options { max_edge: max_edge.max(0) as u32, quality: quality as c_int, strip_metadata: strip == JNI_TRUE, keep_hdr: keep_hdr == JNI_TRUE };
+    run(&mut env, input, output, -1, |input, output| {
+        optimize_jpeg(input, output, &o).map(|r| r.map_or(0, |(w, h)| ((w as jlong) << 32) | h as jlong))
+    })
 }
 
 /// See nativeJpeg.
-pub fn optimize_jpeg(input: PathBuf, output: PathBuf) -> Result<(), String> {
-    {
-        let data = std::fs::read(&input).map_err(|e| e.to_string())?;
-        let mut out: *mut c_uchar = std::ptr::null_mut();
-        let mut out_len: c_ulong = 0;
-        let mut message = [0 as c_char; 256];
-        let status = unsafe {
-            ft_jpeg_optimize(data.as_ptr(), data.len() as c_ulong, &mut out, &mut out_len, message.as_mut_ptr(), message.len() as c_int)
-        };
-        if status == -2 {
-            return Err("The result didn't match the original exactly, so it wasn't kept".into());
-        }
-        if status != 0 {
-            let text = unsafe { CStr::from_ptr(message.as_ptr()) }.to_string_lossy().into_owned();
-            return Err(if text.is_empty() { "Not a readable JPEG".into() } else { text });
-        }
-        let bytes = unsafe { std::slice::from_raw_parts(out, out_len as usize) }.to_vec();
-        unsafe { ft_jpeg_free(out) };
-        std::fs::write(&output, bytes).map_err(|e| e.to_string())
-    }
+pub fn optimize_jpeg(input: PathBuf, output: PathBuf, o: &jpeg::Options) -> Result<Option<(u32, u32)>, String> {
+    let data = std::fs::read(&input).map_err(|e| e.to_string())?;
+    let r = jpeg::optimize(&data, o)?;
+    std::fs::write(&output, r.bytes).map_err(|e| e.to_string())?;
+    Ok(r.resized)
 }
