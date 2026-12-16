@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { plural } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import {
   ActionButton,
@@ -10,6 +11,7 @@ import {
   Icon,
   Notice,
   ProgressCard,
+  SearchField,
   SectionLabel,
   StatRow,
   ToolScreen,
@@ -32,6 +34,7 @@ interface CodesData {
 type Row = { type: 'head'; key: string; title: string } | { type: 'file'; key: string; file: CodeFile };
 
 export default function CodeRenameScreen() {
+  const c = usePalette();
   const tool = useFolderTool<CodesData>({
     storageKey: 'codes.folder',
     tool: 'codes',
@@ -56,12 +59,15 @@ export default function CodeRenameScreen() {
     [data, targets],
   );
 
+  // Searching filters the list (by current or new name); Rename still covers every file.
+  const search = useSearch();
   const rows = useMemo(() => {
     if (!data || !targets) return [];
     const renaming: Row[] = [];
     const named: Row[] = [];
     const none: Row[] = [];
     for (const file of data.scan.files) {
+      if (!nameMatches(file.name, search.q) && !nameMatches(targets.get(file.uri) ?? '', search.q)) continue;
       const row: Row = { type: 'file', key: file.uri, file };
       if (file.code == null) none.push(row);
       else if (!data.excluded.has(file.uri) && targets.get(file.uri) === file.name) named.push(row);
@@ -77,7 +83,7 @@ export default function CodeRenameScreen() {
     section('Already named', named);
     section('No code found', none);
     return out;
-  }, [data, targets]);
+  }, [data, targets, search.q]);
 
   const toggleFile = useCallback(
     (uri: string) => {
@@ -157,6 +163,16 @@ export default function CodeRenameScreen() {
       scroll={false}
       rescan={data && !tool.blocked ? { onPress: tool.scan, disabled: busy } : undefined}
       action={<ActionButton action={action} />}
+      top={
+        shown && data.scan.files.length > 0 ? (
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search files"
+            note={search.searching ? `${rows.filter((r) => r.type === 'file').length} of ${data.scan.files.length}` : null}
+          />
+        ) : null
+      }
     >
       <FastList
         data={shown ? rows : EMPTY_ROWS}
@@ -166,6 +182,15 @@ export default function CodeRenameScreen() {
         ListHeaderComponent={header}
         contentContainerStyle={styles.content}
         backToTop
+        resetKey={search.q}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          shown && search.searching ? (
+            <Txt v="small" color={c.muted} style={{ textAlign: 'center', marginTop: 16 }}>
+              {`No files match “${search.q}”.`}
+            </Txt>
+          ) : null
+        }
         labelFor={(r) => (r.type === 'file' ? (r.file.code ?? r.file.name).slice(0, 1).toUpperCase() : null)}
         renderItem={({ item: r }) =>
           r.type === 'head' ? (

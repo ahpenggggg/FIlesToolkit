@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, plural, shortDate } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
 import { useTaskLock } from '@/lib/tasks';
@@ -15,6 +16,7 @@ import {
   Hero,
   Icon,
   Notice,
+  SearchField,
   Pill,
   ProgressCard,
   ToolScreen,
@@ -92,13 +94,18 @@ export default function HuaweiScreen() {
     };
   }, [path, settings.showHidden, reload]);
 
-  /** Opens a folder (null = the list of volumes); the selection stays with the folder it was made in. */
+  // Searching filters the open folder's list; Delete still acts on everything ticked in it.
+  const search = useSearch();
+  const { setQuery } = search;
+
+  /** Opens a folder (null = the list of volumes); the selection and the search stay with the folder they were made in. */
   const go = useCallback((next: string | null) => {
     setSelected(new Set());
+    setQuery('');
     setListing(null);
     setFailed(null);
     setPath(next);
-  }, []);
+  }, [setQuery]);
 
   // Android's back button goes up a folder before it leaves the tool.
   useFocusEffect(
@@ -114,6 +121,7 @@ export default function HuaweiScreen() {
 
   const entries = useMemo(() => listing?.entries ?? [], [listing]);
   const byPath = useMemo(() => new Map(entries.map((e) => [e.path, e])), [entries]);
+  const found = useMemo(() => entries.filter((e) => nameMatches(displayName(e), search.q) || nameMatches(e.name, search.q)), [entries, search.q]);
   const chosen = useMemo(() => [...selected].map((p) => byPath.get(p)).filter((e): e is Entry => e != null), [selected, byPath]);
   const chosenBytes = chosen.reduce((n, e) => n + e.size, 0);
   const chosenFolders = chosen.filter((e) => e.isDirectory).length;
@@ -247,8 +255,8 @@ export default function HuaweiScreen() {
           icon="checkbox-multiple-marked-outline"
           variant="secondary"
           size="sm"
-          disabled={deleting || locked || entries.length === 0}
-          onPress={() => setSelected(new Set(entries.filter((e) => !blocked(e)).map((e) => e.path)))}
+          disabled={deleting || locked || found.length === 0}
+          onPress={() => setSelected((cur) => new Set([...cur, ...found.filter((e) => !blocked(e)).map((e) => e.path)]))}
         />
         <Button label="None" icon="selection-off" variant="secondary" size="sm" disabled={deleting || selected.size === 0} onPress={() => setSelected(new Set())} />
         <View style={{ flex: 1 }} />
@@ -268,7 +276,19 @@ export default function HuaweiScreen() {
     <ToolScreen
       tool="huawei"
       scroll={false}
-      top={bar}
+      top={
+        <>
+          {bar}
+          {entries.length > 0 ? (
+            <SearchField
+              value={search.query}
+              onChangeText={setQuery}
+              placeholder="Search this folder"
+              note={search.searching ? `${found.length} of ${entries.length}` : null}
+            />
+          ) : null}
+        </>
+      }
       action={action}
       rescan={{ onPress: () => setReload((n) => n + 1), disabled: deleting }}
     >
@@ -282,17 +302,22 @@ export default function HuaweiScreen() {
         )
       ) : (
         <FastList
-          data={entries}
+          data={found}
           keyExtractor={(e) => e.path}
           extraData={{ selected, blocked, deleting }}
           contentContainerStyle={styles.content}
-          resetKey={path}
+          resetKey={`${path}\n${search.q}`}
+          keyboardShouldPersistTaps="handled"
           backToTop
           labelFor={(e) => displayName(e).slice(0, 1).toUpperCase()}
           ListHeaderComponent={header}
           ListEmptyComponent={
             <Txt v="small" color={c.muted} style={{ textAlign: 'center', marginTop: 24 }}>
-              {settings.showHidden ? 'This folder is empty.' : 'Nothing visible here. Hidden files are not shown.'}
+              {search.searching && entries.length > 0
+                ? `Nothing here matches “${search.q}”.`
+                : settings.showHidden
+                  ? 'This folder is empty.'
+                  : 'Nothing visible here. Hidden files are not shown.'}
             </Txt>
           }
           renderItem={({ item }) => (
