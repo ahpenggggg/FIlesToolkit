@@ -13,6 +13,7 @@ import {
   Icon,
   Pill,
   ProgressCard,
+  SearchField,
   SectionLabel,
   StatRow,
   ToggleRow,
@@ -24,6 +25,7 @@ import {
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, duration, plural, shortDate } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
 import { useTaskLock } from '@/lib/tasks';
@@ -81,6 +83,21 @@ export default function DuplicatesScreen() {
     });
 
   const toggle = (id: string) => setSelected((cur) => toggled(cur, id));
+
+  // Searching shows the groups with a copy whose name or folder matches; Move still acts on everything selected.
+  const search = useSearch();
+  const found = useMemo(
+    () => groups.filter((g) => g.members.some((m) => nameMatches(m.name, search.q) || nameMatches(m.folder, search.q))),
+    [groups, search.q],
+  );
+  /** Auto-select for the groups shown: their copies' ticks are redone, other groups keep theirs. */
+  const autoSelect = () =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      for (const g of found) for (const m of g.members) next.delete(m.id);
+      for (const id of defaultSelection(found)) next.add(id);
+      return next;
+    });
 
   const selectedBytes = useMemo(
     () => groups.flatMap((g) => g.members).filter((m) => selected.has(m.id)).reduce((n, m) => n + m.size, 0),
@@ -168,6 +185,14 @@ export default function DuplicatesScreen() {
         tool="duplicates"
         scroll={false}
         rescan={{ onPress: scan, disabled: deleting }}
+        top={
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search names and folders"
+            note={search.searching ? `${found.length} of ${groups.length}` : null}
+          />
+        }
         action={
           <Button
             label={`Move ${selected.size} to ${trashName()} · ${bytes(selectedBytes)}`}
@@ -180,12 +205,15 @@ export default function DuplicatesScreen() {
         }
       >
         <FastList
-          data={groups}
+          data={found}
           keyExtractor={(g) => g.id}
           extraData={renames}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
           ItemSeparatorComponent={Gap}
           backToTop
+          resetKey={search.q}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<EmptyState icon="magnify" title={`No groups match “${search.q}”`} />}
           labelFor={(g) => g.members[0].folder}
           ListHeaderComponent={
             <View style={{ gap: 12, paddingBottom: 12 }}>
@@ -197,7 +225,7 @@ export default function DuplicatesScreen() {
                 ]}
               />
               <View style={styles.toolbar}>
-                <Button label="Auto-select" icon="auto-fix" variant="secondary" size="sm" onPress={() => setSelected(defaultSelection(groups))} />
+                <Button label="Auto-select" icon="auto-fix" variant="secondary" size="sm" onPress={autoSelect} />
                 <Button label="Clear" icon="selection-off" variant="secondary" size="sm" onPress={() => setSelected(new Set())} />
                 <View style={{ flex: 1 }} />
                 <Button label="Scan options" icon="tune-variant" variant="ghost" size="sm" onPress={() => setPhase('setup')} />

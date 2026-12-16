@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, plural } from '@/lib/format';
+import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
 import { useTaskLock } from '@/lib/tasks';
@@ -18,6 +19,7 @@ import {
   Notice,
   Pill,
   ProgressCard,
+  SearchField,
   SectionLabel,
   StatRow,
   ToggleRow,
@@ -71,7 +73,10 @@ export default function CleanerScreen() {
   const toggleKind = (kind: CleanKind, on: boolean) =>
     setSettings((s) => ({ ...s, kinds: on ? KINDS.map((k) => k.key).filter((k) => k === kind || s.kinds.includes(k)) : s.kinds.filter((k) => k !== kind) }));
 
-  const rows = useMemo(() => resultRows(items), [items]);
+  // Searching filters what is listed (by name or folder); Clean and Restore still act on everything selected.
+  const search = useSearch();
+  const found = useMemo(() => items.filter((i) => nameMatches(displayName(i), search.q) || nameMatches(i.path, search.q)), [items, search.q]);
+  const rows = useMemo(() => resultRows(found), [found]);
   const titles = useMemo(() => new Map(rows.flatMap((r) => (r.type === 'head' ? [[r.section, r.title] as const] : []))), [rows]);
   const chosen = useMemo(() => items.filter((i) => selected.has(i.path)), [items, selected]);
   const chosenBytes = chosen.reduce((n, i) => n + i.size, 0);
@@ -193,6 +198,14 @@ export default function CleanerScreen() {
         tool="cleaner"
         scroll={false}
         rescan={{ onPress: scan, disabled: cleaning }}
+        top={
+          <SearchField
+            value={search.query}
+            onChangeText={search.setQuery}
+            placeholder="Search names and folders"
+            note={search.searching ? `${found.length} of ${items.length}` : null}
+          />
+        }
         action={
           <View style={styles.actions}>
             {restorable.length > 0 ? (
@@ -224,6 +237,9 @@ export default function CleanerScreen() {
           extraData={{ selected, reviewed, cleaning }}
           contentContainerStyle={styles.content}
           backToTop
+          resetKey={search.q}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<EmptyState icon="magnify" title={`Nothing matches “${search.q}”`} />}
           labelFor={(r) => titles.get(r.section) ?? null}
           ListHeaderComponent={
             <View style={styles.header}>
@@ -245,7 +261,7 @@ export default function CleanerScreen() {
                   variant="secondary"
                   size="sm"
                   disabled={cleaning}
-                  onPress={() => setSelected(new Set(items.filter(selectable).map((i) => i.path)))}
+                  onPress={() => setSelected((cur) => new Set([...cur, ...found.filter(selectable).map((i) => i.path)]))}
                 />
                 <Button label="Clear" icon="selection-off" variant="secondary" size="sm" disabled={cleaning} onPress={() => setSelected(new Set())} />
                 <View style={{ flex: 1 }} />

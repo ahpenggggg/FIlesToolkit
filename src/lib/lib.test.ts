@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { errorMessage, isCancelled } from './errors.ts';
 import { listSummary, plural } from './format.ts';
+import { nameMatches, normalizeQuery } from './search.ts';
 import { toggled } from './sets.ts';
 
 test('plural picks the word for the count', () => {
@@ -31,4 +32,13 @@ test('toggled adds or removes without changing the original', () => {
   assert.deepEqual([...toggled(start, 'b')], ['a', 'b']);
   assert.deepEqual([...toggled(start, 'a')], []);
   assert.deepEqual([...start], ['a']);
+});
+
+test('search matches names containing the text, ignoring case and outer spaces', () => {
+  const q = normalizeQuery('  ABC-12 ');
+  assert.equal(q, 'abc-12');
+  assert.equal(nameMatches('ABC-123.mp4', q), true);
+  assert.equal(nameMatches('xabc-12y', q), true);
+  assert.equal(nameMatches('ABD-123.mp4', q), false);
+  assert.equal(nameMatches('anything', normalizeQuery('   ')), true);
 });
