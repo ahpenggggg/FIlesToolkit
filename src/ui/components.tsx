@@ -233,6 +233,19 @@ export function EmptyState({ icon, title, body, children }: { icon: IconName; ti
 
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
+/**
+ * The Select all · Select none pair every list with ticks uses. Both act on what the list shows (a search narrows
+ * it); [all] / [none] are null when there is nothing for them to do.
+ */
+export function SelectAllNone({ all, none, disabled }: { all: (() => void) | null; none: (() => void) | null; disabled?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Button label="Select all" icon="checkbox-multiple-marked-outline" variant="ghost" size="sm" disabled={disabled || all == null} onPress={() => all?.()} />
+      <Button label="Select none" icon="checkbox-multiple-blank-outline" variant="ghost" size="sm" disabled={disabled || none == null} onPress={() => none?.()} />
+    </View>
+  );
+}
+
 export function Button({
   label,
   onPress,

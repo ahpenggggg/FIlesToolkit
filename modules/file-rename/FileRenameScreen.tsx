@@ -23,6 +23,7 @@ import {
   radius,
   usePalette,
   type Action,
+  SelectAllNone,
 } from '@/ui';
 import { FolderAccess, cleanNameInput, useFolderTool } from '../folder-access';
 import {
@@ -102,6 +103,23 @@ export default function FileRenameScreen() {
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query);
   const listed = useMemo(() => (data ? groupRows(data.scan, data.groups, search) : { rows: [], matches: 0 }), [data, search]);
+  /** The files the list stands for (a search's matches, closed groups included): Select all / none act on these. */
+  const listedUris = useMemo(() => {
+    if (!data) return [];
+    const q = search.trim().toLowerCase();
+    return data.groups.flatMap((g) => g.files.map((i) => data.scan.files[i]).filter((f) => !q || f.name.toLowerCase().includes(q)).map((f) => f.uri));
+  }, [data, search]);
+  /** Ticks files in or out of the rename (left-out files keep their names). */
+  const include = (on: boolean) =>
+    setData((d) => {
+      if (!d) return d;
+      const excluded = new Set(d.excluded);
+      for (const uri of listedUris) {
+        if (on) excluded.delete(uri);
+        else excluded.add(uri);
+      }
+      return { ...d, excluded };
+    });
 
   const confirmRename = () => {
     if (!data || tool.busy) return;
@@ -195,7 +213,18 @@ export default function FileRenameScreen() {
         ]}
       />
 
-      <SectionLabel style={{ marginTop: 10 }}>
+      <SectionLabel
+        style={{ marginTop: 10 }}
+        right={
+          showGroups && listedUris.length > 0 ? (
+            <SelectAllNone
+              disabled={tool.busy}
+              all={listedUris.some((u) => data.excluded.has(u)) ? () => include(true) : null}
+              none={listedUris.some((u) => !data.excluded.has(u)) ? () => include(false) : null}
+            />
+          ) : null
+        }
+      >
         Groups
       </SectionLabel>
       {notice ? <Notice message={notice} /> : null}
