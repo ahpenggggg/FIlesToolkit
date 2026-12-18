@@ -19,6 +19,7 @@ import {
   radius,
   usePalette,
   type Action,
+  SelectAllNone,
 } from '@/ui';
 import { FolderAccess, useFolderTool } from '../folder-access';
 import { stageSuffixOf } from '../file-rename/model';
@@ -85,6 +86,19 @@ export default function CodeRenameScreen() {
     return out;
   }, [data, targets, search.q]);
 
+  /** The files shown that can be ticked (those with a code): Select all / none act on these. */
+  const tickable = useMemo(() => rows.flatMap((r) => (r.type === 'file' && r.file.code != null ? [r.file.uri] : [])), [rows]);
+  const include = (on: boolean) =>
+    setData((d) => {
+      if (!d) return d;
+      const excluded = new Set(d.excluded);
+      for (const uri of tickable) {
+        if (on) excluded.delete(uri);
+        else excluded.add(uri);
+      }
+      return { ...d, excluded };
+    });
+
   const toggleFile = useCallback(
     (uri: string) => {
       if (busy) return;
@@ -149,7 +163,18 @@ export default function CodeRenameScreen() {
           { label: 'To rename', value: shown ? String(pending.length) : '–', tone: 'accent' },
         ]}
       />
-      <SectionLabel style={{ marginTop: 10 }}>
+      <SectionLabel
+        style={{ marginTop: 10 }}
+        right={
+          data && tickable.length > 0 ? (
+            <SelectAllNone
+              disabled={busy}
+              all={tickable.some((u) => data.excluded.has(u)) ? () => include(true) : null}
+              none={tickable.some((u) => !data.excluded.has(u)) ? () => include(false) : null}
+            />
+          ) : null
+        }
+      >
         Files
       </SectionLabel>
       {notice ? <Notice message={notice} /> : null}

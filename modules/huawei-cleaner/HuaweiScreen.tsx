@@ -24,6 +24,7 @@ import {
   radius,
   usePalette,
   type Progress,
+  SelectAllNone,
 } from '@/ui';
 import { FolderAccess, ensureAllFilesAccess, hasAllFilesAccess } from '../folder-access';
 import { HuaweiCleaner, type Entry, type FolderList } from './engine';
@@ -250,15 +251,19 @@ export default function HuaweiScreen() {
         </Card>
       ) : null}
       <View style={styles.toolbar}>
-        <Button
-          label="All"
-          icon="checkbox-multiple-marked-outline"
-          variant="secondary"
-          size="sm"
-          disabled={deleting || locked || found.length === 0}
-          onPress={() => setSelected((cur) => new Set([...cur, ...found.filter((e) => !blocked(e)).map((e) => e.path)]))}
+        <SelectAllNone
+          disabled={deleting}
+          all={
+            !locked && found.some((e) => !blocked(e) && !selected.has(e.path))
+              ? () => setSelected((cur) => new Set([...cur, ...found.filter((e) => !blocked(e)).map((e) => e.path)]))
+              : null
+          }
+          none={
+            found.some((e) => selected.has(e.path))
+              ? () => setSelected((cur) => new Set([...cur].filter((p) => !found.some((e) => e.path === p))))
+              : null
+          }
         />
-        <Button label="None" icon="selection-off" variant="secondary" size="sm" disabled={deleting || selected.size === 0} onPress={() => setSelected(new Set())} />
         <View style={{ flex: 1 }} />
         <Button
           label={settings.showHidden ? 'Hidden shown' : 'Show hidden'}
