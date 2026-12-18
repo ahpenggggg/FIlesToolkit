@@ -1,12 +1,13 @@
 # FileToolkit
 
-On-device tools for tidying a phone, in one React Native / Expo app (Android and iOS). It combines DupeSweep (Duplicates, Compress video) and FolderRenamer (Folder names, File names), plus System cleaner and Archives. Compress video, Compress images, System cleaner and Archives are Android only. Nothing leaves the phone.
+On-device tools for tidying a phone, in one React Native / Expo app (Android and iOS). It combines DupeSweep (Duplicates, Compress video) and FolderRenamer (Folder names, File names), plus Storage analyser, System cleaner and Archives. Compress video, Compress images, Storage analyser, System cleaner and Archives are Android only. Nothing leaves the phone.
 
 | Tool | What it does |
 |---|---|
 | **Duplicates** | Finds photos and videos that are ≥ 80% similar (adjustable), including rotated or mirrored photos and, on Android, videos with the same sound (re-encoded, trimmed or cut-down copies; see [how matching works](#duplicates-how-matching-works-android)), plus exact copies (identical file content, found even when a picture is too dark or plain to compare by look) on Android; keeps the best copy of each group and pre-selects the rest for Trash. Copies named exactly `{ALLCAPS}_{number}` as File Renamer writes them: letters with no lower case, one underscore, digits (`BALI_00001.jpg`, `IMG_00862.jpg`, `IMG陈金品_123.jpg`, since Chinese has no lower case; not `bali_001.jpg`, `IMG_FB_123.jpg` or `FBGRP~28.jpg`), are never pre-selected, so they only go if you tick them. When several copies have such names, an ordinary word is kept over a camera or app word (`ISABE_123` over `VID_123`); the others stay unticked too. Any other name you gave (`Sunset.jpg`) is kept over camera or app names (`IMG_1234.jpg`); if you delete it and keep another copy, the kept copy takes its name (Android). Each copy shows its file name and date. |
 | **Compress video** (Android) | Re-encodes videos with one *High quality* preset (original resolution and frame rate, RF 24, preset medium) in H.265 (x265, default) or H.264 (x264), in the background with a progress notification. |
 | **Compress images** (Android) | Shrinks PNG and JPEG files losslessly, in place: PNGs with [oxipng](https://github.com/oxipng/oxipng), photos with mozjpeg's `jpegtran`. Every pixel, the date, location, colour profile, HDR gain map and other metadata stay as they were, and each result is checked against the original before it replaces it. Optionally resizes photos over 2560 px, strips metadata (keeping the date) or drops HDR gain maps. |
+| **Storage analyser** (Android) | Shows what fills the storage: space used and free, how much each kind of file takes (videos, photos, audio, documents, archives, installers, other, and what apps and the system keep out of sight), folders by size to drill into, and the largest files. Read only; its *Free up space* card opens a cleaner (pick one when there are several) or the tool for the biggest kind of file. |
 | **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash, which it can also **restore** under the files' own names. Anything over 50 MB is listed to check first. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
 | **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
@@ -51,7 +52,7 @@ On launch the app checks its two permissions and, if one is missing, shows what 
 |---|---|---|
 | Photos and videos (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`) | Duplicates, Compress video, Compress images | system prompt |
 | Notifications (`POST_NOTIFICATIONS`) | Compress video (progress while in the background) | system prompt when compressing starts; optional |
-| All files access (`MANAGE_EXTERNAL_STORAGE`) | Compress images (to rewrite files in place), System cleaner, Folder names, File names, Archives | toggle in Settings (the app opens the page) |
+| All files access (`MANAGE_EXTERNAL_STORAGE`) | Compress video (when Delete originals writes over the originals), Compress images (to rewrite files in place), Storage analyser, System cleaner, Folder names, File names, Archives | toggle in Settings (the app opens the page) |
 | See all apps (`QUERY_ALL_PACKAGES`) | System cleaner (leftovers of removed apps, whether an APK's app is installed) | granted on install |
 
 Each tool also checks again before it needs the permission. *All files access* and *See all apps* are fine for sideloading; Google Play only allows them for apps whose core purpose needs them.
@@ -84,6 +85,7 @@ modules/
     android/             ImageCompressModule.kt (list, optimise a few at a time, write back in place),
                          Optimizer.kt (JNI), src/main/jniLibs/ (prebuilt libftimage.so per ABI),
                          rust/ (oxipng + mozjpeg jpegtran with JNI entry points; build.sh rebuilds the libraries)
+  storage-analyser/      Storage analyser (Android)
   cleaner/               System cleaner (Android)
     CleanerScreen.tsx, ReviewSheet.tsx (check an item over 50 MB), model.ts (kinds, 50 MB rule, rows), engine.ts
     android/             Rules.kt (what can be cleaned), Cleaner.kt (scan, re-check and delete), CleanerModule.kt
@@ -192,6 +194,10 @@ Every result is checked before it can replace anything. A PNG is decoded again a
 A lossless result replaces the original only if it passed its check and saves at least 1% (and 2 KB); a resized, stripped or HDR-dropped one whenever it is smaller. It is written over the original in place, keeping its name and date (not deleted and re-created, which on Huawei phones leaves a hidden Trash copy), with a backup until the new bytes are in. Images under 100 KB aren't listed. Typical savings: PNG screenshots 10–40%, camera photos 5–15%.
 
 Rebuild the libraries with `modules/image-compress/android/rust/build.sh` (needs rustup with the Android targets, cargo-ndk and the NDK). On a computer, `cargo run --release --example opt -- jpeg IN OUT [maxEdge] [strip 0/1] [keepHdr 0/1]` (or `png IN OUT [level] [strip]`) runs the same code, and `cargo test` the EXIF tests.
+
+## Storage analyser (Android)
+
+One walk over the chosen volume (internal storage, or an SD card when there is one) with all files access: each file is counted once, by its size, under its kind (by extension), and every folder's total is kept so the folders can then be browsed by size without reading the storage again. Links aren't followed. Android/data and Android/obb can't be read by other apps on Android 11+, so what apps keep there, apps themselves and the system are shown together as the used space the walk couldn't see. Nothing is changed: *Free up space* lists the cleaners (System cleaner, and any other in the Storage cleanup group, to pick from), then Compress video, Compress images and Duplicates when there are videos or photos.
 
 ## System cleaner (Android)
 
