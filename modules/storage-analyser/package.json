@@ -1,0 +1,10 @@
+{
+  "name": "filetoolkit-storage-analyser",
+  "version": "1.0.0",
+  "description": "FileToolkit Storage analyser: what fills the storage, by type, folder and file",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "author": "JP",
+  "homepage": "https://github.com/ahpenggggg"
+}

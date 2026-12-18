@@ -22,6 +22,7 @@ import {
   radius,
   usePalette,
   type Action,
+  SelectAllNone,
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, duration, percentSaved, plural } from '@/lib/format';
@@ -29,7 +30,8 @@ import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
 import { useTaskLock } from '@/lib/tasks';
-import { MediaLibrary, trashName, useMediaScope } from '../media-library';
+import { ensureAllFilesAccess } from '../folder-access';
+import { useMediaScope } from '../media-library';
 import { Compressor, type VideoAsset } from './engine';
 import { AUTO_MIN_VIDEO_BYTES, HANDBRAKE, hdrLabel, outputSize, skipReason } from './plan';
 import { DEFAULT_COMPRESS_SETTINGS, type CompressSettings } from './settings';
@@ -37,7 +39,7 @@ import { DEFAULT_COMPRESS_SETTINGS, type CompressSettings } from './settings';
 type JobStatus =
   | { kind: 'pending' }
   | { kind: 'working'; progress: number | null }
-  | { kind: 'done'; newId: string; newSize: number; note: string; review: string | null; finalName: string }
+  | { kind: 'done'; newId: string; newSize: number; note: string; review: string | null; replaced: boolean }
   | { kind: 'skipped'; reason: string }
   | { kind: 'failed'; reason: string };
 
@@ -126,6 +128,9 @@ export default function CompressScreen() {
   }, 0);
 
   const start = async () => {
+    const replace = settings.deleteOriginals;
+    // Writing over the originals in their folders needs all files access.
+    if (replace && !ensureAllFilesAccess()) return;
     cancelled.current = false;
     setPhase('running');
     // The progress notification needs this on Android 13+; compressing works either way.
@@ -146,15 +151,18 @@ export default function CompressScreen() {
             label: `${i + 1} of ${chosen.length}`,
             codec: settings.codec,
             keepHdr: settings.keepHdr ?? true,
+            replace,
           });
           if (r.status === 'compressed') {
             const parts = [
               r.codec,
               v.rotation === 90 || v.rotation === 270 ? `${r.height}×${r.width}` : `${r.width}×${r.height}`,
               r.match != null ? `match ${r.match.toFixed(2)}` : null,
-              r.savedTo ? `saved to ${r.savedTo}` : null,
+              r.replaced ? `replaced the original${r.finalName !== v.name ? ` as ${r.finalName}` : ''}` : null,
+              !r.replaced && r.savedTo ? `saved to ${r.savedTo}` : null,
+              r.replaceFailed ? `couldn't replace the original (${r.replaceFailed}), so it was kept` : null,
             ].filter(Boolean);
-            st = { kind: 'done', newId: r.newId, newSize: r.newSize, note: parts.join(' · '), review: r.review, finalName: r.finalName };
+            st = { kind: 'done', newId: r.newId, newSize: r.newSize, note: parts.join(' · '), review: r.review, replaced: r.replaced ?? false };
           } else {
             st = { kind: r.status, reason: r.reason };
           }
@@ -169,40 +177,24 @@ export default function CompressScreen() {
       Compressor.endSession();
     }
     setPhase('done');
-    await replaceOriginals(results, settings.deleteOriginals);
+    summarize(results);
   };
 
-  const replaceOriginals = async (results: Record<string, JobStatus>, deleteOriginals: boolean) => {
-    const done = Object.entries(results).filter(
-      (e): e is [string, Extract<JobStatus, { kind: 'done' }>] => e[1].kind === 'done' && !(e[1] as { review: string | null }).review,
-    );
+  /** What happened to the batch: each good result already replaced its original or was saved apart. */
+  const summarize = (results: Record<string, JobStatus>) => {
+    const done = Object.entries(results).filter((e): e is [string, Extract<JobStatus, { kind: 'done' }>] => e[1].kind === 'done');
     if (done.length === 0) {
-      const anyReview = Object.values(results).some((s) => s.kind === 'done');
-      if (!anyReview) Alert.alert('Nothing replaced', 'Nothing could be compressed by at least 1 MB.');
+      Alert.alert('Nothing compressed', 'Nothing could be compressed by at least 1 MB and 10%.');
       return;
     }
-    if (!deleteOriginals) {
-      Alert.alert('Done', `${done.length} compressed · originals kept${Platform.OS === 'android' ? ' · copies in Download/Compressed' : ''}`);
-      return;
-    }
-    try {
-      const moved = new Set(await MediaLibrary.trash(done.map(([id]) => id)));
-      const replaced = done.filter(([id]) => moved.has(id));
-      if (replaced.length > 0) {
-        await Compressor.finalizeNames(replaced.map(([, s]) => ({ id: s.newId, name: s.finalName }))).catch(() => {});
-        const saved = replaced.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
-        const kept = done.length - replaced.length;
-        Alert.alert(
-          'Done',
-          `${replaced.length} replaced · ${bytes(saved)} saved · originals in ${trashName()}` +
-            (kept > 0 ? `\n${plural(kept, 'original')} kept (cancelled); both versions are in your gallery.` : ''),
-        );
-      } else {
-        Alert.alert('Originals kept', 'Both versions are now in your gallery.');
-      }
-    } catch (e) {
-      Alert.alert('Could not remove originals', errorMessage(e));
-    }
+    const replaced = done.filter(([, s]) => s.replaced);
+    const copies = done.length - replaced.length;
+    const saved = replaced.reduce((n, [id, s]) => n + ((videos ?? []).find((v) => v.id === id)?.size ?? 0) - s.newSize, 0);
+    const lines = [
+      replaced.length > 0 ? `${plural(replaced.length, 'original')} replaced · ${bytes(saved)} saved` : null,
+      copies > 0 ? `${plural(copies, 'copy', 'copies')} in Download/Compressed, ${copies === 1 ? 'its original' : 'their originals'} kept` : null,
+    ].filter(Boolean);
+    Alert.alert('Done', lines.join('\n'));
   };
 
   const cancel = () => {
@@ -266,8 +258,8 @@ export default function CompressScreen() {
             icon="trash-can-outline"
             subtitle={
               settings.deleteOriginals
-                ? `After a successful compression, the original goes to ${trashName()}`
-                : 'Keep originals alongside the compressed copies'
+                ? "Each video is written over its original as soon as it's done, in the same folder with the same name and date (mkv, avi and other non-MP4 files become .mp4). Can't be undone. Results the quality check is unsure of are saved to Download/Compressed instead, and the original kept."
+                : 'Keeps the originals: compressed copies go to Download/Compressed'
             }
             value={settings.deleteOriginals}
             onChange={(v) => setSettings((s) => ({ ...s, deleteOriginals: v }))}
@@ -280,19 +272,12 @@ export default function CompressScreen() {
           style={{ marginTop: 6 }}
           right={
             browsing && compressible.length > 0 ? (
-              <Button
-                label={allOn ? 'Clear' : 'Select all'}
-                variant="ghost"
-                size="sm"
-                onPress={() =>
-                  setPicked((cur) => {
-                    const next = new Set(cur);
-                    for (const v of compressible) {
-                      if (allOn) next.delete(v.id);
-                      else next.add(v.id);
-                    }
-                    return next;
-                  })
+              <SelectAllNone
+                all={allOn ? null : () => setPicked((cur) => new Set([...cur, ...compressible.map((v) => v.id)]))}
+                none={
+                  compressible.some((v) => selected.has(v.id))
+                    ? () => setPicked((cur) => new Set([...cur].filter((id) => !compressible.some((v) => v.id === id))))
+                    : null
                 }
               />
             ) : null

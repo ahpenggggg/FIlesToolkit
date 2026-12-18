@@ -22,7 +22,7 @@ export interface Tool {
   platforms?: ('android' | 'ios')[];
 }
 
-export type ToolKey = 'duplicates' | 'compress' | 'images' | 'cleaner' | 'huawei' | 'folders' | 'files' | 'codes' | 'archives';
+export type ToolKey = 'duplicates' | 'compress' | 'images' | 'storage' | 'cleaner' | 'huawei' | 'folders' | 'files' | 'codes' | 'archives';
 
 /** Tool groups, in home screen order: tools of a group sit together. */
 export const TOOL_GROUPS = ['Media cleanup', 'Storage cleanup', 'Organize', 'Archive'] as const;
@@ -56,6 +56,16 @@ export const TOOLS: Tool[] = [
     group: 'Media cleanup',
     icon: 'image-filter-hdr',
     tint: { light: '#C2541A', dark: '#FFA57A' },
+    platforms: ['android'],
+  },
+  {
+    key: 'storage',
+    route: '/storage',
+    title: 'Storage analyser',
+    summary: 'See what fills your storage by type, folder and file, then clean it up',
+    group: 'Storage cleanup',
+    icon: 'chart-donut',
+    tint: { light: '#00838F', dark: '#5ED6E0' },
     platforms: ['android'],
   },
   {

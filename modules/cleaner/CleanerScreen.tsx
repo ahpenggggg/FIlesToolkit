@@ -28,6 +28,7 @@ import {
   radius,
   usePalette,
   type Progress,
+  SelectAllNone,
 } from '@/ui';
 import { ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { Cleaner, type CleanItem, type CleanKind } from './engine';
@@ -255,15 +256,19 @@ export default function CleanerScreen() {
                 <Notice tone="warn" message={`${plural(toCheck, 'item is', 'items are')} over 50 MB and not selected. Tap one to check what's inside first.`} />
               ) : null}
               <View style={styles.toolbar}>
-                <Button
-                  label="Select all"
-                  icon="checkbox-multiple-marked-outline"
-                  variant="secondary"
-                  size="sm"
+                <SelectAllNone
                   disabled={cleaning}
-                  onPress={() => setSelected((cur) => new Set([...cur, ...found.filter(selectable).map((i) => i.path)]))}
+                  all={
+                    found.some((i) => selectable(i) && !selected.has(i.path))
+                      ? () => setSelected((cur) => new Set([...cur, ...found.filter(selectable).map((i) => i.path)]))
+                      : null
+                  }
+                  none={
+                    found.some((i) => selected.has(i.path))
+                      ? () => setSelected((cur) => new Set([...cur].filter((p) => !found.some((i) => i.path === p))))
+                      : null
+                  }
                 />
-                <Button label="Clear" icon="selection-off" variant="secondary" size="sm" disabled={cleaning} onPress={() => setSelected(new Set())} />
                 <View style={{ flex: 1 }} />
                 <Button label="Scan options" icon="tune-variant" variant="ghost" size="sm" disabled={cleaning} onPress={() => setPhase('setup')} />
               </View>

@@ -35,6 +35,11 @@ export interface CompressOptions {
   codec?: 'h265' | 'h264';
   /** HDR videos stay HDR (H.265 only: 10-bit Main10); otherwise they become SDR. Default true. */
   keepHdr?: boolean;
+  /**
+   * Write a good result straight over the original in its folder (needs all files access); otherwise it goes to
+   * Download/Compressed and the original stays. Results the quality check is unsure of always go there.
+   */
+  replace?: boolean;
 }
 
 export type CompressResult =
@@ -52,6 +57,10 @@ export type CompressResult =
       savedTo: string | null;
       /** Name to give the new file once the original is trashed. */
       finalName: string;
+      /** Written over the original (replace): newId is then the original's. */
+      replaced?: boolean;
+      /** Why replacing failed, when it was asked and the result went to savedTo instead. */
+      replaceFailed?: string | null;
     }
   | { status: 'skipped' | 'failed'; reason: string };
 

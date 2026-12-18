@@ -226,7 +226,20 @@ export default function DuplicatesScreen() {
               />
               <View style={styles.toolbar}>
                 <Button label="Auto-select" icon="auto-fix" variant="secondary" size="sm" onPress={autoSelect} />
-                <Button label="Clear" icon="selection-off" variant="secondary" size="sm" onPress={() => setSelected(new Set())} />
+                <Button
+                  label="Select none"
+                  icon="checkbox-multiple-blank-outline"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!found.some((g) => g.members.some((m) => selected.has(m.id)))}
+                  onPress={() =>
+                    setSelected((cur) => {
+                      const next = new Set(cur);
+                      for (const g of found) for (const m of g.members) next.delete(m.id);
+                      return next;
+                    })
+                  }
+                />
                 <View style={{ flex: 1 }} />
                 <Button label="Scan options" icon="tune-variant" variant="ghost" size="sm" onPress={() => setPhase('setup')} />
               </View>

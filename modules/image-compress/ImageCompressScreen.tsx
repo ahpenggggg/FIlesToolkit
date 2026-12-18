@@ -28,6 +28,7 @@ import {
   radius,
   usePalette,
   type Action,
+  SelectAllNone,
 } from '@/ui';
 import { createStorageFolderSource, ensureAllFilesAccess, storagePathLabel } from '../folder-access';
 import { FolderPickerSheet, FolderScopeCard, type FolderSource } from '../folder-picker';
@@ -301,19 +302,12 @@ export default function ImageCompressScreen() {
           style={{ marginTop: 6 }}
           right={
             browsing && found.length > 0 ? (
-              <Button
-                label={allOn ? 'Clear' : 'Select all'}
-                variant="ghost"
-                size="sm"
-                onPress={() =>
-                  setSelected((cur) => {
-                    const next = new Set(cur);
-                    for (const v of found) {
-                      if (allOn) next.delete(v.id);
-                      else next.add(v.id);
-                    }
-                    return next;
-                  })
+              <SelectAllNone
+                all={allOn ? null : () => setSelected((cur) => new Set([...cur, ...found.map((v) => v.id)]))}
+                none={
+                  found.some((v) => selected.has(v.id))
+                    ? () => setSelected((cur) => new Set([...cur].filter((id) => !found.some((v) => v.id === id))))
+                    : null
                 }
               />
             ) : null

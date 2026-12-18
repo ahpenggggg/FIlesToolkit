@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Checkbox, Divider, FastList, Icon, Sheet, ToggleRow, Txt, usePalette } from '@/ui';
+import { Checkbox, Divider, FastList, Icon, SelectAllNone, Sheet, ToggleRow, Txt, usePalette } from '@/ui';
 import type { FolderNode, FolderSource } from './types';
 
 /** How a row relates to the selection. */
@@ -178,16 +178,17 @@ export function FolderPickerSheet({
         <>
           {multiple && items ? (
             <View style={styles.tools}>
-              <Button
-                label="All"
-                variant="secondary"
-                size="sm"
-                onPress={() => {
-                  setSelected((items ?? []).filter(canSelect).map((n) => n.id));
-                  setSub(true);
-                }}
+              <SelectAllNone
+                all={
+                  items.some(canSelect)
+                    ? () => {
+                        setSelected((items ?? []).filter(canSelect).map((n) => n.id));
+                        setSub(true);
+                      }
+                    : null
+                }
+                none={selected.length > 0 ? () => setSelected([]) : null}
               />
-              <Button label="None" variant="secondary" size="sm" onPress={() => setSelected([])} />
               <View style={{ flex: 1 }} />
               <Txt v="smallStrong" color={c.muted}>
                 {source.describe(selected, includeSub)}
