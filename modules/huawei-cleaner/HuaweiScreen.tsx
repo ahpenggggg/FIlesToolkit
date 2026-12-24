@@ -338,7 +338,7 @@ function Intro() {
   return (
     <Hero
       title="Delete files, Huawei copies too."
-      body="Browse any folder, tick files and folders, and delete them for good. On Huawei phones, deleting leaves a hidden Trash copy ('..trashed-…-name.hwbk') that still takes up space and can't be deleted the usual way; this tool deletes those copies along with the files."
+      body="Delete files for good, along with the hidden Trash copies Huawei phones keep (..trashed-….hwbk) that take up space."
     />
   );
 }
