@@ -1,11 +1,11 @@
-import { useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, plural, shortDate } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
+import { useBackFirst } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import {
   Button,
@@ -109,16 +109,11 @@ export default function HuaweiScreen() {
   }, [setQuery]);
 
   // Android's back button goes up a folder before it leaves the tool.
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (path == null || !roots) return false;
-        if (!deleting) go(upFrom(path, roots));
-        return true;
-      });
-      return () => sub.remove();
-    }, [path, roots, deleting, go]),
-  );
+  useBackFirst('huawei', () => {
+    if (path == null || !roots) return false;
+    if (!deleting) go(upFrom(path, roots));
+    return true;
+  });
 
   const entries = useMemo(() => listing?.entries ?? [], [listing]);
   const byPath = useMemo(() => new Map(entries.map((e) => [e.path, e])), [entries]);
