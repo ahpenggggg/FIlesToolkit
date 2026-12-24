@@ -24,6 +24,7 @@ import {
   usePalette,
   type Action,
   SelectAllNone,
+  SavedScanNotice,
 } from '@/ui';
 import { FolderAccess, cleanNameInput, useFolderTool } from '../folder-access';
 import {
@@ -179,6 +180,7 @@ export default function FileRenameScreen() {
       />
 
       {tool.card}
+      <SavedScanNotice savedAt={tool.savedAt} onDiscard={tool.discardSaved} />
 
       <Card>
         <SectionLabel>Matching</SectionLabel>

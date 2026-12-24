@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { errorMessage } from '@/lib/errors';
+import { useSavedScan } from '@/lib/leave';
 import { usePersistentState } from '@/lib/settings';
 import { isBlocked, useBlockingTool, useTaskLock } from '@/lib/tasks';
 import type { ToolKey } from '@/tools';
@@ -43,7 +44,7 @@ interface Options<T> {
  * followed by a fresh read.
  */
 export function useFolderTool<T extends { rootName: string }>(options: Options<T>) {
-  const [folder, setFolder] = usePersistentState<SavedFolder>(options.storageKey, { uri: null, name: null });
+  const [folder, setFolder, folderReady] = usePersistentState<SavedFolder>(options.storageKey, { uri: null, name: null });
   const [data, setData] = useState<T | null>(null);
   /** True once a read has run, so a folder that was never read isn't reported as broken. */
   const [attempted, setAttempted] = useState(false);
@@ -55,6 +56,19 @@ export function useFolderTool<T extends { rootName: string }>(options: Options<T
   const [picker, setPicker] = useState<FolderSource | null>(null);
   /** Progress events only count while a job is running. */
   const tracking = useRef(false);
+  // A read folder not renamed yet can be saved when leaving, and is back next time.
+  const saved = useSavedScan<{ folder: SavedFolder; data: T }>(options.tool, {
+    hasScan: data != null,
+    ready: folderReady,
+    snapshot: () => ({ folder, data: data! }),
+    restore: (s) => {
+      setFolder(s.folder);
+      setData(s.data);
+      setAttempted(true);
+    },
+  });
+  const { scanned } = saved;
+
   const latest = useRef(options);
   useEffect(() => {
     latest.current = options;
@@ -84,6 +98,7 @@ export function useFolderTool<T extends { rootName: string }>(options: Options<T
         const result = await latest.current.read(uri);
         setData(result);
         setFolder({ uri, name: result.rootName });
+        scanned();
       } catch {
         setData(null);
         setMessage(READ_FAILED);
@@ -92,7 +107,7 @@ export function useFolderTool<T extends { rootName: string }>(options: Options<T
         setScanning(false);
       }
     },
-    [setFolder],
+    [setFolder, scanned],
   );
 
   /** Reads the chosen folder (Scan / Rescan). */
@@ -141,6 +156,7 @@ export function useFolderTool<T extends { rootName: string }>(options: Options<T
     setRenaming(false);
     setMessage(result);
     await read(uri);
+    saved.acted();
   };
 
   const busy = scanning || renaming;
@@ -186,5 +202,8 @@ export function useFolderTool<T extends { rootName: string }>(options: Options<T
     scan,
     rename,
     card,
+    /** When the scan on screen was saved, if it is a saved one, and how to drop it. */
+    savedAt: saved.savedAt,
+    discardSaved: saved.discard,
   };
 }

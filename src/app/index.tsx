@@ -4,7 +4,6 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { readLastPath } from '@/lib/lastTool';
 import { useRunningTool } from '@/lib/tasks';
 import { TOOL_GROUPS, availableTools, type Tool } from '@/tools';
 import { DeviceChip, IconTile, Txt, radius, usePalette, useToolTint } from '@/ui';
@@ -15,7 +14,7 @@ const logoDark = require('../../assets/brand/logo-on-dark.png');
 const PAD = 16;
 const GAP = 12;
 
-/** Home: a grid of tools, kept together by group. Reopens the tool that was open last time. */
+/** Home: a grid of tools, kept together by group. */
 export default function Home() {
   const c = usePalette();
   const insets = useSafeAreaInsets();
@@ -26,12 +25,9 @@ export default function Home() {
   const running = useRunningTool();
   const tools = [...availableTools()].sort((a, b) => TOOL_GROUPS.indexOf(a.group) - TOOL_GROUPS.indexOf(b.group));
 
+  // The app always opens clean, on this screen.
   useEffect(() => {
-    readLastPath()
-      .then((path) => {
-        if (path && availableTools().some((t) => t.route === path)) router.push(path as Href);
-      })
-      .finally(() => SplashScreen.hideAsync().catch(() => {}));
+    SplashScreen.hideAsync().catch(() => {});
   }, []);
 
   return (

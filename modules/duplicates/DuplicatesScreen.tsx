@@ -22,12 +22,14 @@ import {
   radius,
   usePalette,
   type Progress,
+  SavedScanNotice,
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, duration, plural, shortDate } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
+import { useSavedScan } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import { MediaLibrary, trashName, useMediaScope } from '../media-library';
 import { Duplicates, type DupGroup, type DupMember } from './engine';
@@ -37,13 +39,26 @@ type Phase = 'setup' | 'scanning' | 'results';
 
 export default function DuplicatesScreen() {
   const c = usePalette();
-  const [settings, setSettings] = usePersistentState<DupeSettings>('dupes.settings.v2', DEFAULT_DUPE_SETTINGS);
+  const [settings, setSettings, settingsReady] = usePersistentState<DupeSettings>('dupes.settings.v2', DEFAULT_DUPE_SETTINGS);
   const [phase, setPhase] = useState<Phase>('setup');
   const [progress, setProgress] = useState<Progress>({ stage: 'Reading media library…', done: 0, total: 0 });
   const [groups, setGroups] = useState<DupGroup[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
   useTaskLock('duplicates', phase === 'scanning' || deleting);
+
+  // Groups found but not acted on can be saved when leaving, and are back next time.
+  const saved = useSavedScan<{ folderIds: string[] | null; includeSubfolders: boolean; groups: DupGroup[]; selected: Set<string> }>('duplicates', {
+    hasScan: phase === 'results' && groups.length > 0,
+    ready: settingsReady,
+    snapshot: () => ({ folderIds: settings.folderIds, includeSubfolders: settings.includeSubfolders, groups, selected }),
+    restore: (s) => {
+      setSettings((cur) => ({ ...cur, folderIds: s.folderIds, includeSubfolders: s.includeSubfolders }));
+      setGroups(s.groups);
+      setSelected(s.selected);
+      setPhase('results');
+    },
+  });
 
   const scope = useMediaScope({
     kind: 'any',
@@ -76,6 +91,7 @@ export default function DuplicatesScreen() {
         setGroups(result);
         setSelected(defaultSelection(result));
         setPhase('results');
+        saved.scanned();
       } catch (e) {
         setPhase('setup');
         if (!isCancelled(e)) Alert.alert('Scan failed', errorMessage(e));
@@ -112,6 +128,7 @@ export default function DuplicatesScreen() {
     try {
       const moved = await MediaLibrary.trash(ids);
       if (moved.length === 0) return;
+      saved.acted();
       const gone = new Set(moved);
       // Trash first: it frees the sorted name for the kept copy that takes it. Only renames whose sorted copy
       // really went (a cancelled batch keeps its items).
@@ -217,6 +234,7 @@ export default function DuplicatesScreen() {
           labelFor={(g) => g.members[0].folder}
           ListHeaderComponent={
             <View style={{ gap: 12, paddingBottom: 12 }}>
+              <SavedScanNotice savedAt={saved.savedAt} onDiscard={saved.discard} />
               <StatRow
                 items={[
                   { label: 'Groups', value: String(groups.length) },

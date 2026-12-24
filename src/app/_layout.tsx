@@ -1,9 +1,9 @@
-import { Tabs, usePathname } from 'expo-router';
+import { Tabs } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { rememberPath } from '@/lib/lastTool';
+import { ToolFrame } from '@/lib/leave';
 import { PermissionGate } from '@/shell/PermissionGate';
 import { usePalette } from '@/ui';
 
@@ -12,10 +12,6 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const c = usePalette();
-  const pathname = usePathname();
-
-  useEffect(() => rememberPath(pathname), [pathname]);
-
   // Safety net, e.g. when the app is opened straight into a tool by a link.
   useEffect(() => {
     const timer = setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 3000);
@@ -27,9 +23,15 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {/*
         Tabs without a tab bar: each tool's screen stays mounted once opened, so a running task and its
-        progress are still there after going home and back. Back always returns to the home screen.
+        progress are still there after going home and back. Back always returns to the home screen. Each tool is
+        cleared when you leave it (ToolFrame), unless its task is still running.
       */}
       <Tabs
+        screenLayout={({ route, navigation, children }) => (
+          <ToolFrame name={route.name} navigation={navigation}>
+            {children}
+          </ToolFrame>
+        )}
         backBehavior="initialRoute"
         tabBar={() => null}
         screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg }, animation: 'shift', freezeOnBlur: true }}

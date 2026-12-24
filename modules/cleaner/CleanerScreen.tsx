@@ -5,6 +5,7 @@ import { bytes, plural } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
+import { useSavedScan } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import {
   ActionButton,
@@ -29,6 +30,7 @@ import {
   usePalette,
   type Progress,
   SelectAllNone,
+  SavedScanNotice,
 } from '@/ui';
 import { ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { Cleaner, type CleanItem, type CleanKind } from './engine';
@@ -48,6 +50,18 @@ export default function CleanerScreen() {
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
   const [reviewing, setReviewing] = useState<CleanItem | null>(null);
   const [cleaning, setCleaning] = useState(false);
+
+  // Results not cleaned yet can be saved when leaving, and are back next time.
+  const savedScan = useSavedScan<{ items: CleanItem[]; selected: Set<string>; reviewed: Set<string> }>('cleaner', {
+    hasScan: phase === 'results' && items.length > 0,
+    snapshot: () => ({ items, selected, reviewed }),
+    restore: (s) => {
+      setItems(s.items);
+      setSelected(s.selected);
+      setReviewed(s.reviewed);
+      setPhase('results');
+    },
+  });
   useTaskLock('cleaner', phase === 'scanning' || cleaning);
 
   useEffect(() => {
@@ -65,6 +79,7 @@ export default function CleanerScreen() {
       setSelected(defaultSelection(found));
       setReviewed(new Set());
       setPhase('results');
+      savedScan.scanned();
     } catch (e) {
       setPhase('setup');
       if (!isCancelled(e)) Alert.alert('Scan failed', errorMessage(e));
@@ -124,6 +139,7 @@ export default function CleanerScreen() {
     setProgress({ stage: 'Cleaning', done: 0, total: chosen.length });
     try {
       const result = await Cleaner!.clean(chosen.map(({ path, kind }) => ({ path, kind })));
+      savedScan.acted();
       const gone = new Set(result.cleaned);
       setItems((list) => list.filter((i) => !gone.has(i.path)));
       setSelected((cur) => new Set([...cur].filter((p) => !gone.has(p))));
@@ -145,6 +161,7 @@ export default function CleanerScreen() {
     setProgress({ stage: 'Restoring', done: 0, total: restorable.length });
     try {
       const result = await Cleaner!.restore(restorable.map((i) => i.path));
+      savedScan.acted();
       const back = new Set(result.restored.map((r) => r.from));
       setItems((list) => list.filter((i) => !back.has(i.path)));
       setSelected((cur) => new Set([...cur].filter((p) => !back.has(p))));
@@ -252,6 +269,7 @@ export default function CleanerScreen() {
                 ]}
               />
               {cleaning ? <ProgressCard progress={progress} onCancel={() => Cleaner!.cancel()} /> : null}
+              <SavedScanNotice savedAt={savedScan.savedAt} onDiscard={savedScan.discard} />
               {toCheck > 0 ? (
                 <Notice tone="warn" message={`${plural(toCheck, 'item is', 'items are')} over 50 MB and not selected. Tap one to check it first.`} />
               ) : null}

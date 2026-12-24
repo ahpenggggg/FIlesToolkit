@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { launchCleaned } from './forget';
 
 /**
  * Small persisted-state hook: behaves like useState, saves to AsyncStorage,
@@ -12,7 +13,9 @@ export function usePersistentState<T>(key: string, initial: T): [T, (v: T | ((pr
 
   useEffect(() => {
     let alive = true;
-    AsyncStorage.getItem(key)
+    // Read after the launch clean-up, so a folder chosen last time isn't picked up.
+    launchCleaned
+      .then(() => AsyncStorage.getItem(key))
       .then((raw) => {
         if (!alive || raw == null) return;
         try {
