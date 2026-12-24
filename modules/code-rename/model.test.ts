@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildScan, codeOf, targetsFor } from './model.ts';
+import { buildScan, candidatesOf, cleanCode, codeOf, targetsFor } from './model.ts';
 
 test('finds the code in real download names', () => {
   const cases: [string, string][] = [
@@ -43,6 +43,52 @@ test('no code, no rename', () => {
   assert.equal(codeOf('PXL_20240101_123456789'), null);
 });
 
+test('codes of any length, not only 3–4 letters', () => {
+  assert.equal(codeOf('HEYZO-1234 title'), 'HEYZO-1234');
+  assert.equal(codeOf('DVDMS-123 something'), 'DVDMS-123');
+  assert.equal(codeOf('KIN8-3456 sample'), 'KIN8-3456');
+  assert.equal(codeOf('T28-567'), 'T28-567');
+  assert.equal(codeOf('259LUXU-1234 [HD]'), '259LUXU-1234');
+  assert.equal(codeOf('KAWAII-123'), 'KAWAII-123');
+  assert.equal(codeOf('SUPERJAV-0042'), 'SUPERJAV-0042');
+  assert.equal(codeOf('HEYZO1234'), 'HEYZO-1234');
+  assert.equal(codeOf('Caribbeancom 010121-001 title'), 'CARIBBEANCOM-010121-001');
+  assert.equal(codeOf('1pondo_010121_001'), '1PONDO-010121_001');
+  assert.equal(codeOf('010121-001'), '010121-001');
+});
+
+test('suggests every code it sees, best first', () => {
+  const codes = candidatesOf('[SITE] MIDV-123 and ABC-456 1080p x264').map((c) => c.code);
+  assert.deepEqual(codes, ['MIDV-123', 'ABC-456']);
+  assert.equal(codeOf('Summer-2024 STARS-123'), 'STARS-123');
+  assert.equal(codeOf('Episode-12 ABCD-345'), 'ABCD-345');
+});
+
+test('tags and words are no code', () => {
+  assert.equal(codeOf('Movie 2024 1080p HEVC-10bit'), null);
+  assert.equal(codeOf('Show S01E02 720p'), null);
+  assert.equal(codeOf('clip 4K-60'), null);
+  assert.equal(codeOf('Screenshot_20240101-123456'), null);
+  assert.equal(codeOf('Part-12'), null);
+});
+
+test('a prefix shared across the folder wins', () => {
+  const scan = buildScan('d', [
+    { uri: '/a', name: 'XYZW-111.mp4', isDirectory: false },
+    { uri: '/b', name: 'GOOD-222.mp4', isDirectory: false },
+    { uri: '/c', name: 'ABC-999 extra XYZW-333.mp4', isDirectory: false },
+  ]);
+  const c = scan.files.find((f) => f.uri === '/c')!;
+  assert.equal(c.code, 'XYZW-333');
+  assert.deepEqual(c.candidates, ['XYZW-333', 'ABC-999']);
+});
+
+test('a picked suggestion replaces the best guess', () => {
+  const scan = buildScan('d', [{ uri: '/c', name: 'ABC-999 XYZ-333.mp4', isDirectory: false }]);
+  assert.equal(targetsFor(scan, new Set()).get('/c'), 'ABC-999.mp4');
+  assert.equal(targetsFor(scan, new Set(), new Map([['/c', 'XYZ-333']])).get('/c'), 'XYZ-333.mp4');
+});
+
 const child = (name: string, isDirectory = false) => ({ uri: `/d/${name}`, name, isDirectory });
 
 test('same code twice: the second gets (2); a file already named keeps it', () => {
@@ -75,4 +121,27 @@ test('names taken by folders or left-out files are avoided', () => {
 test('a lower-case name is fixed in place', () => {
   const scan = buildScan('d', [child('abc-123.mp4')]);
   assert.equal(targetsFor(scan, new Set()).get('/d/abc-123.mp4'), 'ABC-123.mp4');
+});
+
+test('codes with a twist', () => {
+  assert.equal(codeOf('heyzo_hd_1234'), 'HEYZO-1234');
+  assert.equal(codeOf('MKBD-S123 title'), 'MKBD-S123');
+  assert.equal(codeOf('IPZZ-123ch'), 'IPZZ-123');
+  assert.equal(codeOf('HEYDOUGA 4017-123'), 'HEYDOUGA-4017-123');
+  assert.equal(codeOf('Tokyo-Hot n1234 title'), 'TOKYO-HOT-N1234');
+  assert.deepEqual(candidatesOf('hhd800.com@SONE-123').map((c) => c.code), ['SONE-123']);
+});
+
+test('a code typed by hand', () => {
+  assert.equal(cleanCode(' abc 123 '), 'ABC-123');
+  assert.equal(cleanCode('mkbd_s123'), 'MKBD-S123');
+  assert.equal(cleanCode('a/b:c*?'), 'ABC');
+  assert.equal(cleanCode('  - '), null);
+  assert.equal(cleanCode('...'), null);
+});
+
+test('a file with no code is renamed once one is typed', () => {
+  const scan = buildScan('d', [{ uri: '/h', name: 'Holiday video.mp4', isDirectory: false }]);
+  assert.equal(targetsFor(scan, new Set()).get('/h'), null);
+  assert.equal(targetsFor(scan, new Set(), new Map([['/h', 'TRIP-001']])).get('/h'), 'TRIP-001.mp4');
 });

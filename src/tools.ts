@@ -110,7 +110,7 @@ export const TOOLS: Tool[] = [
     key: 'codes',
     route: '/codes',
     title: 'Special renamer',
-    summary: 'Rename videos to their code only: ABC-123, FC2-PPV-1234567',
+    summary: 'Rename videos to their code only, any length: ABC-123, HEYZO-1234, FC2-PPV-1234567',
     group: 'Organize',
     icon: 'barcode',
     tint: { light: '#9C3D8F', dark: '#F29BE4' },

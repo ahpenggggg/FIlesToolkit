@@ -1,35 +1,42 @@
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { plural } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import {
   ActionButton,
+  Button,
   Checkbox,
   FastList,
   Hero,
   Icon,
   Notice,
+  Pill,
   ProgressCard,
   SearchField,
   SectionLabel,
+  Sheet,
   StatRow,
+  TextField,
   ToolScreen,
   Txt,
   radius,
   usePalette,
   type Action,
   SelectAllNone,
+  SavedScanNotice,
 } from '@/ui';
 import { FolderAccess, useFolderTool } from '../folder-access';
 import { stageSuffixOf } from '../file-rename/model';
-import { buildScan, targetsFor, type CodeFile, type CodeScan } from './model';
+import { buildScan, cleanCode, targetsFor, type CodeFile, type CodeScan } from './model';
 
 /** A read folder, and the files left out by tapping them. */
 interface CodesData {
   rootName: string;
   scan: CodeScan;
   excluded: Set<string>;
+  /** Codes picked from the suggestions or typed by hand, by file, in place of the best guess. */
+  chosen: Map<string, string>;
 }
 
 type Row = { type: 'head'; key: string; title: string } | { type: 'file'; key: string; file: CodeFile };
@@ -43,18 +50,18 @@ export default function CodeRenameScreen() {
     noun: 'file',
     plural: 'files',
     chooseTitle: 'Choose a folder',
-    caption: 'Files directly inside are renamed to their code; subfolders and hidden files are left alone.',
+    caption: 'Files directly inside are renamed; subfolders and hidden files are not.',
     prompt: 'Choose the folder that holds the videos to rename.',
     readStage: 'Reading files',
     read: async (uri) => {
       const listing = await FolderAccess.listFolder(uri);
-      return { rootName: listing.rootName, scan: buildScan(listing.rootName, listing.children), excluded: new Set() };
+      return { rootName: listing.rootName, scan: buildScan(listing.rootName, listing.children), excluded: new Set(), chosen: new Map() };
     },
   });
   const data = tool.data;
   const { setData, busy } = tool;
 
-  const targets = useMemo(() => (data ? targetsFor(data.scan, data.excluded) : null), [data]);
+  const targets = useMemo(() => (data ? targetsFor(data.scan, data.excluded, data.chosen) : null), [data]);
   const pending = useMemo(
     () => (data && targets ? data.scan.files.filter((f) => targets.get(f.uri) != null && targets.get(f.uri) !== f.name) : []),
     [data, targets],
@@ -70,7 +77,7 @@ export default function CodeRenameScreen() {
     for (const file of data.scan.files) {
       if (!nameMatches(file.name, search.q) && !nameMatches(targets.get(file.uri) ?? '', search.q)) continue;
       const row: Row = { type: 'file', key: file.uri, file };
-      if (file.code == null) none.push(row);
+      if ((data.chosen.get(file.uri) ?? file.code) == null) none.push(row);
       else if (!data.excluded.has(file.uri) && targets.get(file.uri) === file.name) named.push(row);
       else renaming.push(row);
     }
@@ -87,7 +94,10 @@ export default function CodeRenameScreen() {
   }, [data, targets, search.q]);
 
   /** The files shown that can be ticked (those with a code): Select all / none act on these. */
-  const tickable = useMemo(() => rows.flatMap((r) => (r.type === 'file' && r.file.code != null ? [r.file.uri] : [])), [rows]);
+  const tickable = useMemo(
+    () => rows.flatMap((r) => (r.type === 'file' && (data?.chosen.get(r.file.uri) ?? r.file.code) != null ? [r.file.uri] : [])),
+    [rows, data],
+  );
   const include = (on: boolean) =>
     setData((d) => {
       if (!d) return d;
@@ -107,12 +117,33 @@ export default function CodeRenameScreen() {
     [busy, setData],
   );
 
+  /** Use this code for the file (and tick it); null goes back to the best guess. */
+  const pickCode = useCallback(
+    (uri: string, code: string | null) => {
+      if (busy) return;
+      setData((d) => {
+        if (!d) return d;
+        const chosen = new Map(d.chosen);
+        if (code == null) chosen.delete(uri);
+        else chosen.set(uri, code);
+        const excluded = new Set(d.excluded);
+        excluded.delete(uri);
+        return { ...d, chosen, excluded };
+      });
+    },
+    [busy, setData],
+  );
+
+  /** The file whose code is being typed. */
+  const [editing, setEditing] = useState<CodeFile | null>(null);
+  const editCode = useCallback((file: CodeFile) => !busy && setEditing(file), [busy]);
+
   const confirmRename = () => {
     if (pending.length === 0 || !targets) return;
     const first = pending[0];
     Alert.alert(
       `Rename ${plural(pending.length, 'file')}?`,
-      `Each file is renamed to its code, keeping its extension (e.g. ${first.name} → ${targets.get(first.uri)}). A code that's already taken gets (2), (3) …`,
+      `For example ${first.name} → ${targets.get(first.uri)}. A code that's taken gets (2), (3) …`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -127,6 +158,7 @@ export default function CodeRenameScreen() {
   // ---------- render ----------
 
   const shown = !tool.scanning && data != null;
+  const choices = data?.scan.files.filter((f) => f.candidates.length > 1).length ?? 0;
   let notice: string | null = null;
   // The bottom button always offers the next step: Choose folder → Scan → Rename.
   let action: Action = busy
@@ -139,7 +171,9 @@ export default function CodeRenameScreen() {
   } else {
     if (data.scan.files.length === 0) notice = 'No files found directly in this folder. Files inside subfolders are not included.';
     else if (tool.message) notice = tool.message;
-    else notice = 'Tap a file to leave it out.';
+    else if (choices > 0)
+      notice = `Tap a file to leave it out, hold it to type its code. ${plural(choices, 'file has', 'files have')} more than one possible code.`;
+    else notice = 'Tap a file to leave it out, hold it to type its code.';
     if (!tool.renaming) {
       action =
         pending.length === 0
@@ -148,14 +182,15 @@ export default function CodeRenameScreen() {
     }
   }
 
-  const coded = data?.scan.files.filter((f) => f.code != null).length ?? 0;
+  const coded = data?.scan.files.filter((f) => (data.chosen.get(f.uri) ?? f.code) != null).length ?? 0;
   const header = (
     <View style={styles.header}>
       <Hero
         title="Keep only the code."
-        body="Renames each video to its release code and nothing else: “[TANP-035] [ENGLISH SUBTITLE] … - ROSHY.TV.mp4” becomes TANP-035.mp4, “FC2-PPV-4949997 Half price…” becomes FC2-PPV-4949997.mp4. Parts stay apart (ABC-123-CD2); files without a code are left alone."
+        body="Renames each video to its code only: “[TANP-035] … ROSHY.TV.mp4” becomes TANP-035.mp4. Tap a suggestion, or hold a file to type its code."
       />
       {tool.card}
+      <SavedScanNotice savedAt={tool.savedAt} onDiscard={tool.discardSaved} />
       <StatRow
         items={[
           { label: 'Files', value: shown ? String(data.scan.files.length) : '–' },
@@ -227,12 +262,91 @@ export default function CodeRenameScreen() {
               file={r.file}
               target={targets?.get(r.file.uri) ?? null}
               excluded={data?.excluded.has(r.file.uri) ?? false}
+              picked={data?.chosen.get(r.file.uri) ?? r.file.code}
+              typed={data?.chosen.has(r.file.uri) === true && !r.file.candidates.includes(data.chosen.get(r.file.uri)!)}
               onToggle={toggleFile}
+              onPick={pickCode}
+              onEdit={editCode}
             />
           )
         }
       />
+      {editing ? (
+        <CodeSheet
+          file={editing}
+          current={data?.chosen.get(editing.uri) ?? editing.code}
+          handPicked={data?.chosen.has(editing.uri) ?? false}
+          onClose={() => setEditing(null)}
+          onDone={(code) => {
+            pickCode(editing.uri, code);
+            setEditing(null);
+          }}
+        />
+      ) : null}
     </ToolScreen>
+  );
+}
+
+/** Type a file's code by hand; the suggestions sit below to start from. */
+function CodeSheet({
+  file,
+  current,
+  handPicked,
+  onClose,
+  onDone,
+}: {
+  file: CodeFile;
+  current: string | null;
+  handPicked: boolean;
+  onClose: () => void;
+  /** null = back to the best guess. */
+  onDone: (code: string | null) => void;
+}) {
+  const c = usePalette();
+  const [text, setText] = useState(current ?? '');
+  const code = cleanCode(text);
+  return (
+    <Sheet visible title="Type the code" onClose={onClose} confirm={{ label: code ? `Use ${code}` : 'Use code', disabled: !code, onPress: () => onDone(code) }}>
+      <View style={styles.sheet}>
+        <Txt v="small" color={c.muted} numberOfLines={3} ellipsizeMode="middle">
+          {file.name}
+        </Txt>
+        <TextField
+          value={text}
+          onChangeText={setText}
+          autoFocus
+          autoCapitalize="characters"
+          autoCorrect={false}
+          placeholder="e.g. ABC-123"
+          returnKeyType="done"
+          onSubmitEditing={() => code && onDone(code)}
+          selectTextOnFocus
+        />
+        {code && code !== text.trim() ? <Txt v="caption" color={c.faint}>{`Will be written ${code}`}</Txt> : null}
+        {file.candidates.length > 0 ? (
+          <>
+            <Txt v="label" style={{ marginTop: 8 }}>
+              Suggestions
+            </Txt>
+            <View style={styles.chips}>
+              {file.candidates.map((s) => (
+                <Pill key={s} label={s} tone={s === code ? 'accent' : 'neutral'} onPress={() => setText(s)} />
+              ))}
+            </View>
+          </>
+        ) : null}
+        {handPicked ? (
+          <Button
+            label={file.code ? `Back to ${file.code}` : 'Clear typed code'}
+            icon="undo-variant"
+            variant="ghost"
+            size="sm"
+            onPress={() => onDone(null)}
+            style={{ alignSelf: 'flex-start', marginTop: 8 }}
+          />
+        ) : null}
+      </View>
+    </Sheet>
   );
 }
 
@@ -242,24 +356,33 @@ const FileRow = memo(function FileRow({
   file,
   target,
   excluded,
+  picked,
+  typed,
   onToggle,
+  onPick,
+  onEdit,
 }: {
   file: CodeFile;
   target: string | null;
   excluded: boolean;
+  picked: string | null;
+  /** The code was typed by hand rather than picked from the suggestions. */
+  typed: boolean;
   onToggle: (uri: string) => void;
+  onPick: (uri: string, code: string) => void;
+  onEdit: (file: CodeFile) => void;
 }) {
   const c = usePalette();
   const changes = target != null && target !== file.name;
   return (
     <Pressable
-      onPress={() => onToggle(file.uri)}
-      disabled={file.code == null}
+      onPress={() => (picked == null ? onEdit(file) : onToggle(file.uri))}
+      onLongPress={() => onEdit(file)}
       style={[styles.item, { backgroundColor: c.surface, borderColor: c.line }]}
     >
-      <Checkbox checked={target != null} disabled={file.code == null} />
+      <Checkbox checked={target != null} disabled={picked == null} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Txt v="small" color={changes || file.code == null ? c.muted : c.ink} numberOfLines={1} ellipsizeMode="middle">
+        <Txt v="small" color={changes || picked == null ? c.muted : c.ink} numberOfLines={1} ellipsizeMode="middle">
           {file.name}
         </Txt>
         {changes ? (
@@ -270,7 +393,25 @@ const FileRow = memo(function FileRow({
             </Txt>
           </View>
         ) : excluded ? (
-          <Txt v="caption" color={c.faint}>{`Left out · would be ${file.code}`}</Txt>
+          <Txt v="caption" color={c.faint}>{`Left out · would be ${picked}`}</Txt>
+        ) : picked == null ? (
+          <Txt v="caption" color={c.faint}>
+            No code found · tap to type one
+          </Txt>
+        ) : null}
+        {file.candidates.length > 1 ? (
+          <View style={styles.chips}>
+            {file.candidates.map((code) => (
+              <Pill
+                key={code}
+                label={code}
+                tone={code === picked ? 'accent' : 'neutral'}
+                icon={code === picked ? 'check' : undefined}
+                onPress={() => onPick(file.uri, code)}
+              />
+            ))}
+            <Pill label={typed ? picked! : 'Other…'} tone={typed ? 'accent' : 'neutral'} icon="pencil-outline" onPress={() => onEdit(file)} />
+          </View>
         ) : null}
       </View>
     </Pressable>
@@ -282,6 +423,8 @@ const styles = StyleSheet.create({
   header: { gap: 12, paddingBottom: 4 },
   head: { paddingTop: 12, paddingBottom: 8, paddingHorizontal: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  sheet: { paddingHorizontal: 20, gap: 10 },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
