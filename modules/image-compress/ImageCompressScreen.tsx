@@ -7,6 +7,7 @@ import { bytes, percentSaved, plural } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { toggled } from '@/lib/sets';
 import { usePersistentState } from '@/lib/settings';
+import { useSavedScan } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import {
   ActionButton,
@@ -29,6 +30,7 @@ import {
   usePalette,
   type Action,
   SelectAllNone,
+  SavedScanNotice,
 } from '@/ui';
 import { createStorageFolderSource, ensureAllFilesAccess, storagePathLabel } from '../folder-access';
 import { FolderPickerSheet, FolderScopeCard, type FolderSource } from '../folder-picker';
@@ -43,7 +45,7 @@ const MIN_LABEL = bytes(MIN_IMAGE_BYTES);
 
 export default function ImageCompressScreen() {
   const c = usePalette();
-  const [settings, setSettings] = usePersistentState<ImageCompressSettings>('images.settings', DEFAULT_IMAGE_COMPRESS_SETTINGS);
+  const [settings, setSettings, settingsReady] = usePersistentState<ImageCompressSettings>('images.settings', DEFAULT_IMAGE_COMPRESS_SETTINGS);
   /** null = loading. */
   const [images, setImages] = useState<ImageAsset[] | null>(null);
   /** False until the user asks for the list, so nothing is read on open. */
@@ -60,6 +62,28 @@ export default function ImageCompressScreen() {
     if (ensureAllFilesAccess()) setCopyPicker(createStorageFolderSource({ protect: true }));
   };
   useTaskLock('images', phase === 'running');
+
+  // An image list not compressed yet can be saved when leaving, and is back next time.
+  type Saved = Pick<ImageCompressSettings, 'folderIds' | 'includeSubfolders' | 'copyFolder'> & { images: ImageAsset[]; selected: Set<string> };
+  const savedScan = useSavedScan<Saved>('images', {
+    hasScan: phase === 'browse' && (images?.length ?? 0) > 0,
+    ready: settingsReady,
+    snapshot: () => ({
+      folderIds: settings.folderIds,
+      includeSubfolders: settings.includeSubfolders,
+      copyFolder: settings.copyFolder,
+      images: images ?? [],
+      selected,
+    }),
+    restore: ({ images: list, selected: ticked, ...folders }) => {
+      setSettings((cur) => ({ ...cur, ...folders }));
+      setImages(list);
+      setSelected(ticked);
+      setStatus({});
+      setListed(true);
+      setPhase('browse');
+    },
+  });
 
   /** Forgets the list: it is read again when the user asks. */
   const reset = () => {
@@ -95,6 +119,7 @@ export default function ImageCompressScreen() {
       setListed(true);
       try {
         setImages(await ImageCompressor.listImages({ folderIds, includeSubfolders, minSize: MIN_IMAGE_BYTES, png, jpeg }));
+        savedScan.scanned();
       } catch (e) {
         Alert.alert('Could not read images', errorMessage(e));
         setImages([]);
@@ -183,6 +208,7 @@ export default function ImageCompressScreen() {
       return next;
     });
     setPhase('done');
+    savedScan.acted();
   };
 
   const browsing = phase === 'browse';
@@ -198,6 +224,7 @@ export default function ImageCompressScreen() {
             body="Makes PNG and JPEG files smaller without changing a single pixel, date or location. Each result is checked before it replaces the original."
           />
           {scope.card}
+          <SavedScanNotice savedAt={savedScan.savedAt} onDiscard={savedScan.discard} />
           <Card style={{ gap: 12 }}>
             <SectionLabel>Images</SectionLabel>
             <ToggleRow

@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { bytes } from '@/lib/format';
+import { leaveTool, leaveToHome } from '@/lib/leave';
 import { useBlockingTool } from '@/lib/tasks';
 import { toolOf, type ToolKey } from '@/tools';
 import { alpha, mono, radius, type, usePalette, type IconName, type TypeVariant } from './theme';
@@ -53,7 +54,7 @@ export function ToolHeader({ tool, right }: { tool: ToolKey; right?: ReactNode }
   return (
     <View style={[styles.header, { paddingTop: insets.top + 10, backgroundColor: c.bg }]}>
       <Pressable
-        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        onPress={() => leaveToHome(tool)}
         accessibilityRole="button"
         accessibilityLabel="Back to all tools"
         hitSlop={8}
@@ -113,7 +114,7 @@ export function ToolScreen({
       )}
       {blocking ? (
         <ActionBar>
-          <BusyElsewhere tool={blocking} />
+          <BusyElsewhere tool={blocking} from={tool} />
         </ActionBar>
       ) : action ? (
         <ActionBar>{action}</ActionBar>
@@ -123,7 +124,7 @@ export function ToolScreen({
 }
 
 /** Shown instead of a tool's action while another tool's task is running. */
-function BusyElsewhere({ tool }: { tool: ToolKey }) {
+function BusyElsewhere({ tool, from }: { tool: ToolKey; from: ToolKey }) {
   const c = usePalette();
   const other = toolOf(tool);
   return (
@@ -137,7 +138,7 @@ function BusyElsewhere({ tool }: { tool: ToolKey }) {
           </Txt>
         </View>
       </View>
-      <Button label={`Open ${other.title}`} icon="arrow-right" variant="secondary" onPress={() => router.navigate(other.route)} />
+      <Button label={`Open ${other.title}`} icon="arrow-right" variant="secondary" onPress={() => leaveTool(from, () => router.navigate(other.route))} />
     </>
   );
 }
@@ -559,6 +560,25 @@ export function Pill({ label, tone = 'neutral', icon, onPress }: { label: string
     </Pressable>
   ) : (
     <View style={[styles.pill, { backgroundColor: bg }]}>{body}</View>
+  );
+}
+
+/** Shown while a tool holds a scan saved last time: when it was saved, and a way to drop it. */
+export function SavedScanNotice({ savedAt, onDiscard }: { savedAt: number | null; onDiscard: () => void }) {
+  const c = usePalette();
+  if (savedAt == null) return null;
+  const when = new Date(savedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Icon name="content-save-outline" size={20} color={c.accent} />
+      <View style={{ flex: 1 }}>
+        <Txt v="smallStrong">{`Saved scan from ${when}`}</Txt>
+        <Txt v="caption" color={c.muted}>
+          Files changed since may be skipped. Rescan to refresh.
+        </Txt>
+      </View>
+      <Button label="Discard" variant="ghost" size="sm" onPress={onDiscard} />
+    </Card>
   );
 }
 

@@ -23,12 +23,14 @@ import {
   usePalette,
   type Action,
   SelectAllNone,
+  SavedScanNotice,
 } from '@/ui';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, duration, percentSaved, plural } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
 import { toggled } from '@/lib/sets';
+import { useSavedScan } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import { ensureAllFilesAccess } from '../folder-access';
 import { useMediaScope } from '../media-library';
@@ -48,7 +50,7 @@ const KEEP_AWAKE_TAG = 'filetoolkit-compress';
 
 export default function CompressScreen() {
   const c = usePalette();
-  const [settings, setSettings] = usePersistentState<CompressSettings>('compress.settings.v2', DEFAULT_COMPRESS_SETTINGS);
+  const [settings, setSettings, settingsReady] = usePersistentState<CompressSettings>('compress.settings.v2', DEFAULT_COMPRESS_SETTINGS);
   /** null = loading. */
   const [videos, setVideos] = useState<VideoAsset[] | null>(null);
   /** False until the user asks for the list, so nothing is read on open. */
@@ -58,6 +60,21 @@ export default function CompressScreen() {
   const [phase, setPhase] = useState<Phase>('browse');
   const cancelled = useRef(false);
   useTaskLock('compress', phase === 'running');
+
+  // A video list not compressed yet can be saved when leaving, and is back next time.
+  const savedScan = useSavedScan<{ folderIds: string[] | null; includeSubfolders: boolean; videos: VideoAsset[]; picked: Set<string> }>('compress', {
+    hasScan: phase === 'browse' && (videos?.length ?? 0) > 0,
+    ready: settingsReady,
+    snapshot: () => ({ folderIds: settings.folderIds, includeSubfolders: settings.includeSubfolders, videos: videos ?? [], picked }),
+    restore: (s) => {
+      setSettings((cur) => ({ ...cur, folderIds: s.folderIds, includeSubfolders: s.includeSubfolders }));
+      setVideos(s.videos);
+      setPicked(s.picked);
+      setStatus({});
+      setListed(true);
+      setPhase('browse');
+    },
+  });
 
   const skips = useMemo(() => {
     const m = new Map<string, string | null>();
@@ -96,6 +113,7 @@ export default function CompressScreen() {
       setListed(true);
       try {
         setVideos(await Compressor.listVideos({ folderIds, includeSubfolders, minSize: AUTO_MIN_VIDEO_BYTES }));
+        savedScan.scanned();
       } catch (e) {
         Alert.alert('Could not read videos', errorMessage(e));
         setVideos([]);
@@ -177,6 +195,7 @@ export default function CompressScreen() {
       Compressor.endSession();
     }
     setPhase('done');
+    savedScan.acted();
     summarize(results);
   };
 
@@ -218,6 +237,7 @@ export default function CompressScreen() {
             body="Re-encodes videos so they look the same at a fraction of the size. It’s slow but keeps going in the background, and only keeps results that save 10% or more."
           />
           {scope.card}
+          <SavedScanNotice savedAt={savedScan.savedAt} onDiscard={savedScan.discard} />
         </>
       ) : null}
 

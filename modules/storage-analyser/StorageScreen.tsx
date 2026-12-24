@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View, useColorScheme } from 'react-native';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, plural } from '@/lib/format';
+import { leaveTool } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import { availableTools, type Tool } from '@/tools';
 import {
@@ -308,7 +309,7 @@ function ToolLink({ tool }: { tool: Tool }) {
   const dark = useColorScheme() === 'dark';
   const tint = dark ? tool.tint.dark : tool.tint.light;
   return (
-    <Pressable onPress={() => router.push(tool.route as never)} style={({ pressed }) => [styles.link, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
+    <Pressable onPress={() => leaveTool('storage', () => router.push(tool.route as never))} style={({ pressed }) => [styles.link, { opacity: pressed ? 0.6 : 1 }]} accessibilityRole="button">
       <View style={[styles.tile, { backgroundColor: c.sunken }]}>
         <Icon name={tool.icon} size={20} color={tint} />
       </View>

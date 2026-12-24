@@ -3,7 +3,7 @@ import { Alert, Keyboard, StyleSheet, View } from 'react-native';
 import { plural } from '@/lib/format';
 import { nameMatches, useSearch } from '@/lib/search';
 import { usePersistentState } from '@/lib/settings';
-import { ActionButton, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SearchField, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, type Action } from '@/ui';
+import { ActionButton, Card, FastList, Hero, Icon, Notice, Pill, ProgressCard, SearchField, SectionLabel, StatRow, TextField, ToolScreen, Txt, mono, radius, usePalette, SavedScanNotice, type Action } from '@/ui';
 import { cleanNameInput, useFolderTool } from '../folder-access';
 import { FolderRename } from './engine';
 import { EXAMPLE_BASE, currentPrefix, isUnchanged, planFolderNames, willRename, withPrefix, type FolderScan, type PlannedFolder } from './naming';
@@ -102,6 +102,7 @@ export default function FolderRenameScreen() {
       />
 
       {tool.card}
+      <SavedScanNotice savedAt={tool.savedAt} onDiscard={tool.discardSaved} />
 
       <Card>
         <SectionLabel right={<Pill label="Optional" />}>Name prefix</SectionLabel>

@@ -22,6 +22,14 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** The tool whose task is running right now, for code outside React. */
+export function runningTool(): ToolKey | null {
+  return running;
+}
+
+/** Calls [listener] whenever a task starts or ends; returns the unsubscribe. */
+export const onRunningChange = subscribe;
+
 /** The tool whose task is running, if any. */
 export function useRunningTool(): ToolKey | null {
   return useSyncExternalStore(subscribe, () => running);
