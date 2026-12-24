@@ -175,7 +175,7 @@ export default function FileRenameScreen() {
     <View style={styles.header}>
       <Hero
         title="Tidy up files with look-alike names."
-        body="Similar names such as file1, file(2) and fileee12 are grouped. Name a group and its files become NAME_00001, NAME_00002 and so on (names are always in capitals)."
+        body="Groups look-alike names like file1, file(2) and fileee12, then renames each group NAME_00001, NAME_00002 …"
       />
 
       {tool.card}

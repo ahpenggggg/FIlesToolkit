@@ -215,7 +215,7 @@ export default function CompressScreen() {
         <>
           <Hero
             title="Shrink big videos."
-            body={`Re-encodes videos in H.265 (x265) or H.264 (x264) at RF ${HANDBRAKE.rf}, keeping their resolution and frame rate, so they look like the original at a fraction of the size. It's slow (several minutes per minute of 1080p), keeps going in the background with a notification, and keeps a result only if it saves at least 10%. Everything runs on your phone; very long videos are better done on a computer.`}
+            body="Re-encodes videos so they look the same at a fraction of the size. It’s slow but keeps going in the background, and only keeps results that save 10% or more."
           />
           {scope.card}
         </>
