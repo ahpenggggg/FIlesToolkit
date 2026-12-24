@@ -150,7 +150,7 @@ export default function CleanerScreen() {
       setSelected((cur) => new Set([...cur].filter((p) => !back.has(p))));
       const failed =
         result.failed > 0 ? `\n\n${result.failed} couldn't be restored: they changed since the scan or couldn't be renamed.` : '';
-      Alert.alert('Restored', `${plural(result.restored.length, 'file is', 'files are')} back under their own names, in the same folders.${failed}`);
+      Alert.alert('Restored', `${plural(result.restored.length, 'file is', 'files are')} back where they were.${failed}`);
     } catch (e) {
       if (isCancelled(e)) Alert.alert('Stopped', 'What was already restored stays restored. Scan again to see what is left.');
       else Alert.alert('Restore failed', errorMessage(e));
@@ -253,7 +253,7 @@ export default function CleanerScreen() {
               />
               {cleaning ? <ProgressCard progress={progress} onCancel={() => Cleaner!.cancel()} /> : null}
               {toCheck > 0 ? (
-                <Notice tone="warn" message={`${plural(toCheck, 'item is', 'items are')} over 50 MB and not selected. Tap one to check what's inside first.`} />
+                <Notice tone="warn" message={`${plural(toCheck, 'item is', 'items are')} over 50 MB and not selected. Tap one to check it first.`} />
               ) : null}
               <View style={styles.toolbar}>
                 <SelectAllNone
@@ -325,7 +325,7 @@ export default function CleanerScreen() {
           </View>
         ))}
       </Card>
-      <Notice message="Scans all of this phone's storage and SD card. Cleaned items are deleted for good, not moved to Trash. Android/data and Android/obb can't be read by any app, so they are not included." />
+      <Notice message="Scans the whole phone and SD card, except Android/data and Android/obb. Cleaned items are deleted for good, not moved to Trash." />
     </ToolScreen>
   );
 }

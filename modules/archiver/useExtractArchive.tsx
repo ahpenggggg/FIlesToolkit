@@ -112,7 +112,7 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
                 ? `${info!.format} · password protected, contents hidden`
                 : ''
         }
-        prompt="Choose a ZIP, RAR or 7Z file. For split archives choose the first part: the .zip, the .part1.rar or the .001."
+        prompt="Choose a ZIP, RAR or 7Z file. For split archives, choose the first part."
         onPress={() => open('archive')}
         disabled={job.running}
       >
@@ -199,7 +199,7 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
             chosen={destination != null}
             caption={
               settings.extractInto === 'folder'
-                ? `A new folder named “${folderName}” is made for the files (with a number added if that name is taken).`
+                ? `The files go into a new folder, “${folderName}”.`
                 : 'Files go straight into this folder.'
             }
             prompt="Choose where to extract the files."

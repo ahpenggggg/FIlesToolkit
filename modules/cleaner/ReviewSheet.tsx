@@ -55,7 +55,7 @@ export function ReviewSheet({ item, onClose, onSelect }: { item: CleanItem; onCl
           {`${kind.title}: ${kind.note}`}
         </Txt>
       </Card>
-      <Notice tone="warn" message="Cleaning deletes this for good; it doesn't go to Trash. Make sure nothing in it is worth keeping." />
+      <Notice tone="warn" message="This is deleted for good, not moved to Trash. Make sure you don't need it." />
       {error ? <Notice tone="warn" message={error} /> : null}
       {item.isDirectory ? (
         <SectionLabel>{contents ? `Inside · biggest ${contents.items.length} of ${contents.total}` : 'Inside'}</SectionLabel>

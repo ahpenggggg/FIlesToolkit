@@ -234,7 +234,7 @@ export default function CompressScreen() {
           />
           <Txt v="small">
             {(settings.codec ?? 'h265') === 'h265'
-              ? `H.265 (x265) · ${HANDBRAKE.summary}. About a third to half the size of H.264 at the same quality, but 2–3× slower; some old TVs and Windows without the HEVC extension can't play it.`
+              ? `H.265 (x265) · ${HANDBRAKE.summary}. Up to half the size of H.264, but 2–3× slower, and some old devices can't play it.`
               : `H.264 (x264) · ${HANDBRAKE.summary}. Plays on everything.`}
           </Txt>
           <Divider />
@@ -243,10 +243,10 @@ export default function CompressScreen() {
             icon="brightness-7"
             subtitle={
               codec === 'h264'
-                ? 'H.264 here is 8-bit, so HDR videos become normal (SDR) videos. Choose H.265 to keep HDR.'
+                ? 'HDR needs H.265: with H.264, HDR videos become normal (SDR).'
                 : keepHdr
-                  ? 'HDR videos stay HDR: 10-bit H.265 with their HDR info, so highlights stay bright on HDR screens. A little slower.'
-                  : "HDR videos become normal (SDR) videos: they look right on any screen and come out a little smaller, but lose HDR's bright highlights."
+                  ? 'HDR videos stay HDR, bright on HDR screens. A little slower.'
+                  : "HDR videos become normal (SDR): right on any screen and a little smaller, but without the bright highlights."
             }
             value={codec === 'h265' && keepHdr}
             disabled={codec === 'h264'}
@@ -258,7 +258,7 @@ export default function CompressScreen() {
             icon="trash-can-outline"
             subtitle={
               settings.deleteOriginals
-                ? "Each video is written over its original as soon as it's done, in the same folder with the same name and date (mkv, avi and other non-MP4 files become .mp4). Can't be undone. Results the quality check is unsure of are saved to Download/Compressed instead, and the original kept."
+                ? "Each result replaces its original, same name and date (non-MP4 files become .mp4). Can't be undone. Doubtful results go to Download/Compressed instead."
                 : 'Keeps the originals: compressed copies go to Download/Compressed'
             }
             value={settings.deleteOriginals}

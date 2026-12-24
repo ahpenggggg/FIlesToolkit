@@ -28,7 +28,7 @@ export const KINDS: KindInfo[] = [
   {
     key: 'trash',
     title: 'Trash',
-    note: 'Files moved to Trash in the last 30 days, by this app or any other. Select them and tap Restore to bring them back under their own names, or clean to delete them now for good. Off unless you turn it on.',
+    note: 'Files put in Trash in the last 30 days. Restore them, or clean to delete them for good. Off unless you turn it on.',
     icon: 'delete-outline',
   },
   {
@@ -46,13 +46,13 @@ export const KINDS: KindInfo[] = [
   {
     key: 'apk',
     title: 'Installer files (APKs)',
-    note: 'App installers (.apk, .apks, .xapk, .apkm). Only those whose app is already installed are selected for you.',
+    note: 'App installers (.apk, .apks, .xapk, .apkm). Only those for apps you already have are selected.',
     icon: 'android',
   },
   {
     key: 'computerJunk',
     title: 'Computer leftovers',
-    note: 'Files Windows and macOS leave when copying (Thumbs.db, desktop.ini, .DS_Store, ._ files) and __MACOSX folders from zips, untouched for a day.',
+    note: 'Files Windows and macOS leave behind (Thumbs.db, .DS_Store, __MACOSX …), untouched for a day.',
     icon: 'laptop',
   },
   {
@@ -70,13 +70,13 @@ export const KINDS: KindInfo[] = [
   {
     key: 'emptyFile',
     title: 'Empty files',
-    note: 'Files with nothing in them (0 bytes), untouched for a day. Hidden ones such as .nomedia are kept.',
+    note: 'Empty files (0 bytes), untouched for a day. Hidden ones like .nomedia are kept.',
     icon: 'file-hidden',
   },
   {
     key: 'emptyFolder',
     title: 'Empty folders',
-    note: 'Folders without a single file, even in their subfolders. Standard ones such as DCIM and Download are kept.',
+    note: 'Folders with no files at all, even deep inside. DCIM, Download and the like are kept.',
     icon: 'folder-remove-outline',
   },
 ];
