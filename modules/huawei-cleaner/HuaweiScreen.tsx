@@ -155,7 +155,7 @@ export default function HuaweiScreen() {
       const r = await HuaweiCleaner!.erase(paths);
       const lines = [`${plural(r.deleted.length, 'item')} deleted · ${bytes(r.freed)} freed`];
       if (r.copies > 0) lines.push(`${plural(r.copies, 'Huawei Trash copy', 'Huawei Trash copies')} deleted with them.`);
-      if (r.copiesLeft > 0) lines.push(`${plural(r.copiesLeft, 'Trash copy', 'Trash copies')} wouldn't go. Turn on "Show hidden" to see them, and try deleting them again.`);
+      if (r.copiesLeft > 0) lines.push(`${plural(r.copiesLeft, 'Trash copy', 'Trash copies')} couldn't be deleted. Turn on "Show hidden" and try again.`);
       if (r.failed > 0) lines.push(`${plural(r.failed, 'item')} couldn't be deleted.`);
       Alert.alert('Done', lines.join('\n\n'));
     } catch (e) {
@@ -172,7 +172,7 @@ export default function HuaweiScreen() {
     const folders = chosenFolders > 0 ? `${plural(chosenFolders, 'folder goes', 'folders go')} with everything inside. ` : '';
     Alert.alert(
       `Delete ${plural(chosen.length, 'item')} for good?`,
-      `${folders}Nothing goes to Trash, and the Trash copies Huawei makes of them are deleted too. This can't be undone.`,
+      `${folders}They're deleted for good, Huawei Trash copies too. This can't be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: doErase },
@@ -216,7 +216,7 @@ export default function HuaweiScreen() {
             <Icon name="chevron-right" size={24} color={c.muted} />
           </Pressable>
         ))}
-        <Notice message="Deleting here is for good: nothing goes to Trash. The Android folder can be opened but not deleted from, since apps keep their data there." />
+        <Notice message="Deleting here is for good, not to Trash. The Android folder can be browsed but not deleted from." />
       </ToolScreen>
     );
   }
