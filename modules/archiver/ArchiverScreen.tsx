@@ -19,7 +19,7 @@ export default function ArchiverScreen() {
     <ToolScreen tool="archives" action={<ActionButton action={pane.action} />}>
       <Hero
         title="Zip it up, or unpack it."
-        body="Create ZIP files, with a password or split into parts, and extract ZIP, RAR and 7Z archives, password-protected ones too."
+        body="Create ZIP files, with a password or in parts, and extract ZIP, RAR and 7Z."
       />
       <Segmented
         options={[

@@ -267,7 +267,7 @@ export default function DuplicatesScreen() {
     >
       <Hero
         title="Find look-alike photos & videos."
-        body="Groups exact copies and near-identical items (rotated or mirrored photos too, and on Android videos with the same sound), keeps the best copy of each group and pre-selects the rest. Files named exactly ALLCAPS_number (like BALI_00001, as File Renamer writes) are never pre-selected, and other names you gave are kept over camera names; otherwise the highest resolution, then largest file. Everything runs on your phone."
+        body="Groups copies and near-identical photos and videos, keeps the best of each and selects the rest. Names you gave, like BALI_00001, win over camera names."
       />
       {scope.card}
 

@@ -139,7 +139,7 @@ export default function StorageScreen() {
       {!scan ? (
         <Hero
           title="See what fills your storage."
-          body="Walks your storage once and shows how much each kind of file takes, which folders are biggest and the largest files, then takes you to a cleaner to free space. Nothing is changed here."
+          body="Shows what fills your storage: kinds of files, the biggest folders and the largest files. Nothing is changed here."
         />
       ) : null}
 

@@ -98,7 +98,7 @@ export default function FolderRenameScreen() {
     <View style={styles.header}>
       <Hero
         title="Rename folders by what's inside them."
-        body="Pick a parent folder, preview the video and photo count of every child folder, then rename them in one go."
+        body="Rename every folder inside a folder after its video and photo count, all at once."
       />
 
       {tool.card}

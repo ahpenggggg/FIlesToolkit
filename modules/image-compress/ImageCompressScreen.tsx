@@ -195,7 +195,7 @@ export default function ImageCompressScreen() {
         <>
           <Hero
             title="Shrink images, losslessly."
-            body={`Rewrites PNG and JPEG files more efficiently: every pixel stays exactly the same, and so do the date, location, colour profile and other details. PNGs often get 10–40% smaller, photos 5–15%. Each result is checked against the original before it replaces it in place, or is saved as a copy in another folder, keeping its name and date. Optionally, photos over ${MAX_EDGE} px can be resized and metadata removed.`}
+            body="Makes PNG and JPEG files smaller without changing a single pixel, date or location. Each result is checked before it replaces the original."
           />
           {scope.card}
           <Card style={{ gap: 12 }}>
