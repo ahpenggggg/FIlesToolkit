@@ -129,7 +129,7 @@ export default function FileRenameScreen() {
     const count = pending.length;
     Alert.alert(
       `Rename ${plural(count, 'file')}?`,
-      `Files in each named group will be numbered with their group name, keeping their extensions (e.g. ${pending[0].file.name} → ${pending[0].target}). Unnamed groups and left-out files stay as they are.`,
+      `For example ${pending[0].file.name} → ${pending[0].target}. Unnamed groups and left-out files stay as they are.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -198,7 +198,7 @@ export default function FileRenameScreen() {
         <ToggleRow
           label="Gather small groups"
           icon="tray-full"
-          subtitle={`Groups with fewer than ${SMALL_GROUP_SIZE} files join Other files, so only the big patterns get their own card.`}
+          subtitle={`Groups under ${SMALL_GROUP_SIZE} files go into Other files.`}
           value={settings.gatherSmallGroups}
           onChange={(v) => setGrouping({ gatherSmallGroups: v })}
           disabled={tool.busy}

@@ -52,7 +52,7 @@ export default function DuplicatesScreen() {
     onChange: (folderIds, includeSubfolders) => setSettings((s) => ({ ...s, folderIds, includeSubfolders })),
     deniedMessage: 'Allow access to your photos and videos to scan for duplicates.',
     caption: 'Items are only compared with others inside the chosen folders.',
-    prompt: 'Choose all folders or specific ones to scan. Items are only compared with others inside the chosen folders.',
+    prompt: 'Scan all folders or only some. Items are only compared within the chosen folders.',
   });
 
   useEffect(() => {
@@ -301,8 +301,8 @@ export default function DuplicatesScreen() {
         </View>
         <Txt v="caption" color={c.muted}>
           {Platform.OS === 'android'
-            ? 'Photos: Czkawka\'s hash shortlists, then shape, colours and a finer structure hash must agree (black bars ignored). 80%+ ≈ resized, re-saved or re-shared copies; 60–70% also catches burst shots, so review before deleting. Videos with sound are matched by their sound (copies, re-encodes, trims and clips of 10 s or more); silent or shorter ones by their frames.'
-            : 'Both shape and colour must match. 90%+ ≈ same photo resized/re-saved/re-shared (WhatsApp etc.). 80% also catches near-identical shots. 60–70% catches burst shots — review before deleting.'}
+            ? 'Higher is stricter. 80%+ finds resized or re-shared copies; 60–70% also finds burst shots, so check before deleting. Videos are matched by sound, or by frames when silent.'
+            : 'Higher is stricter. 90%+ finds resized or re-shared copies; 60–70% also finds burst shots, so check before deleting.'}
         </Txt>
       </Card>
 

@@ -139,8 +139,8 @@ export default function ImageCompressScreen() {
     // Anything beyond lossless is said plainly first when the originals are replaced: they can't be had back.
     const big = shrinkLarge ? run.filter((v) => downscaleTarget(v) != null).length : 0;
     const changes = [
-      big > 0 ? `About ${plural(big, 'photo')} over ${MAX_EDGE} px will be resized to ${MAX_EDGE} px on the long side and saved again at quality ${JPEG_QUALITY}. Detail finer than the new size is lost.` : null,
-      stripMetadata ? 'Location, camera details, comments and thumbnails will be removed (the date taken, orientation and colour profile stay).' : null,
+      big > 0 ? `About ${plural(big, 'photo')} over ${MAX_EDGE} px will be resized, losing some fine detail.` : null,
+      stripMetadata ? 'Location, camera details and thumbnails will be removed; the date taken stays.' : null,
       !keepHdr ? 'HDR gain maps will be removed: HDR photos will show as standard ones.' : null,
     ].filter((x): x is string => x != null);
     if (!copying && changes.length > 0) {
@@ -249,7 +249,7 @@ export default function ImageCompressScreen() {
             />
             <Txt v="caption" color={c.muted}>
               {copying
-                ? 'The originals stay as they are. Each smaller result is saved in the folder below under the same name and date (with " (2)" when the name is taken). Images that can\'t be made smaller aren\'t copied.'
+                ? 'Originals stay. Smaller copies go to the folder below, same name and date. Images that can\'t shrink aren\'t copied.'
                 : 'Each smaller result is written over its original, keeping its name and date.'}
             </Txt>
           </Card>
@@ -269,7 +269,7 @@ export default function ImageCompressScreen() {
             <ToggleRow
               label={`Resize photos over ${MAX_EDGE} px`}
               icon="resize"
-              subtitle={`JPEGs bigger than ${MAX_EDGE} px on the long side are resized to it and saved at quality ${JPEG_QUALITY}, the same colours and subsampling. Not lossless. Photos already saved at low quality are only shrunk losslessly.`}
+              subtitle={`Bigger JPEGs are resized to ${MAX_EDGE} px on the long side at quality ${JPEG_QUALITY}. Not lossless.`}
               value={settings.shrinkLarge}
               onChange={(shrinkLarge) => setSettings((s) => ({ ...s, shrinkLarge }))}
             />
@@ -277,7 +277,7 @@ export default function ImageCompressScreen() {
             <ToggleRow
               label="Strip metadata"
               icon="tag-off-outline"
-              subtitle="Removes location, camera and lens details, comments, editing history and embedded thumbnails. Keeps the date taken, orientation, colour profile and HDR. Pixels stay the same."
+              subtitle="Removes location, camera details, comments and thumbnails. Keeps the date taken, orientation and colours."
               value={settings.stripMetadata}
               onChange={(stripMetadata) => setSettings((s) => ({ ...s, stripMetadata }))}
             />
@@ -288,7 +288,7 @@ export default function ImageCompressScreen() {
               subtitle={
                 settings.keepHdr
                   ? 'iPhone and Ultra HDR photos keep their gain map, so they still light up on HDR screens.'
-                  : 'Gain maps are removed: HDR photos show as standard ones, a little smaller. Depth maps and previews stay.'
+                  : 'HDR photos become standard ones, a little smaller.'
               }
               value={settings.keepHdr}
               onChange={(keepHdr) => setSettings((s) => ({ ...s, keepHdr }))}

@@ -20,7 +20,7 @@ export default function FolderRenameScreen() {
     plural: 'folders',
     chooseTitle: 'Choose a parent folder',
     caption: 'Each folder directly inside is renamed by the videos and photos it holds.',
-    prompt: 'Choose the parent folder, such as Download / FFF. The folders directly inside it get renamed.',
+    prompt: 'Choose the folder that holds the folders to rename, such as Download / FFF.',
     readStage: 'Scanning folders',
     read: async (uri) => {
       const result = await FolderRename.scanChildFolders(uri);
@@ -57,7 +57,7 @@ export default function FolderRenameScreen() {
         : `its video and photo count with the prefix ${prefix} (e.g. ${withPrefix(prefix, EXAMPLE_BASE)})`;
     Alert.alert(
       `Rename ${plural(count, 'folder')}?`,
-      `Each child folder will be renamed to ${format}. Folders with duplicate target names or name conflicts will be skipped.`,
+      `Each folder inside becomes ${format}. Folders whose new name is taken are skipped.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -81,7 +81,7 @@ export default function FolderRenameScreen() {
     if (tool.chosen) action = { label: 'Scan', icon: 'magnify-scan', onPress: tool.scan };
   } else {
     if (scan.entries.length === 0) {
-      notice = { text: 'No child folders found here. Choose the folder that contains the targets you want to rename.', warn: false };
+      notice = { text: 'No folders inside this one. Choose the folder that holds the ones to rename.', warn: false };
     } else if (tool.message) {
       notice = { text: tool.message, warn: false };
     } else if (conflicts > 0) {
