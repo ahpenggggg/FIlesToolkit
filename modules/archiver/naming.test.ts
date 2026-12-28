@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { archiveBaseName, defaultZipName, isArchiveName, splitBytes } from './naming.ts';
+import { ARCHIVE_NAME_PATTERN, archiveBaseName, defaultZipName, isArchiveName, splitBytes } from './naming.ts';
 
 test('only first RAR volumes and known archives are offered', () => {
   assert.equal(isArchiveName('Photos.zip'), true);
@@ -40,4 +40,13 @@ test('part sizes', () => {
   assert.equal(splitBytes('custom', '2.5'), Math.round(2.5 * 1024 * 1024));
   assert.equal(splitBytes('custom', '0.5'), null);
   assert.equal(splitBytes('custom', 'abc'), null);
+});
+
+test('ARCHIVE_NAME_PATTERN misses no archive', () => {
+  const pattern = new RegExp(ARCHIVE_NAME_PATTERN, 'i');
+  for (const name of ['a.zip', 'a.RAR', 'a.part01.rar', 'a.7z', 'a.tar', 'a.tgz', 'a.tar.gz', 'a.tar.xz', 'a.tar.bz2', 'a.zip.001']) {
+    assert.equal(isArchiveName(name), true, name);
+    assert.equal(pattern.test(name), true, name);
+  }
+  assert.equal(pattern.test('notes.txt'), false);
 });

@@ -35,6 +35,19 @@ export interface StorageEntry {
   hasEntries: boolean;
 }
 
+export interface StorageSearchOptions {
+  query: string;
+  /** Also find files, not only folders. */
+  files: boolean;
+  /** Only files whose name matches this pattern (ignoring case); '' = all. */
+  filePattern: string;
+  /** Folders left out, with everything inside. */
+  skip: string[];
+  limit: number;
+  /** Read storage again instead of using the names of the last search. */
+  fresh: boolean;
+}
+
 export interface FolderChild {
   uri: string;
   name: string;
@@ -81,6 +94,8 @@ declare class FTFolderAccessModule extends NativeModule<Events> {
   listDirectories(path: string): Promise<DirectoryNode[]>;
   /** Android: visible files and subfolders of a folder (folders first). */
   listEntries(path: string): Promise<StorageEntry[]>;
+  /** Android: visible folders (and files) anywhere in storage by name, best matches first; `total` counts them all. */
+  searchStorage(opts: StorageSearchOptions): Promise<{ entries: StorageEntry[]; total: number }>;
   /** iOS: the Files folder picker; resolves null when dismissed. */
   pickFolder(): Promise<PickedFolder | null>;
   listFolder(treeUri: string): Promise<FolderListing>;

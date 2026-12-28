@@ -1,12 +1,19 @@
 import { bytes } from '@/lib/format';
 import type { FolderNode, FolderSource } from '../folder-picker';
-import { FolderAccess, type StorageRoot } from './native';
+import { FolderAccess, type StorageEntry, type StorageRoot } from './native';
+import { parentOf } from './paths';
+
+/** The most search results listed. */
+const SEARCH_LIMIT = 200;
 
 const PRIMARY = /^\/storage\/emulated\/\d+$/;
 
 interface Options {
-  /** Also list files: all of them, or those whose name passes the test. Folders only by default. */
-  files?: 'all' | ((name: string) => boolean);
+  /**
+   * Also list files: all of them, or those whose name passes the test. Folders only by default.
+   * `pattern` is what searching narrows files down with first; it must match every name that passes.
+   */
+  files?: 'all' | { test: (name: string) => boolean; pattern: string };
   /**
    * Keep folders that must not be changed out of reach, as the system picker does: Download itself
    * and the Android folder. Whole volumes can never be chosen.
@@ -19,7 +26,7 @@ export function createStorageFolderSource(options: Options = {}): FolderSource {
   let roots: StorageRoot[] | null = null;
   const loadRoots = async () => (roots ??= await FolderAccess.storageRoots());
   const rootOf = (path: string) => roots?.find((r) => path === r.path || path.startsWith(`${r.path}/`));
-  const showFile = options.files === 'all' ? () => true : (options.files ?? null);
+  const showFile = options.files === 'all' ? () => true : (options.files?.test ?? null);
 
   const rootNode = (r: StorageRoot): FolderNode => ({
     id: r.path,
@@ -36,6 +43,27 @@ export function createStorageFolderSource(options: Options = {}): FolderSource {
     blocked: options.protect ? protectedReason(path, rootOf(path)?.path ?? '') : null,
   });
 
+  const entryNode = (e: StorageEntry): FolderNode =>
+    e.isDirectory
+      ? folderNode(e.path, e.name, e.hasEntries)
+      : { id: e.path, name: e.name, hasChildren: false, isFile: true, caption: bytes(e.size), icon: fileIcon(e.name) };
+
+  /** The folders from the volume down to the one holding [id]; needs the roots loaded. */
+  const trailOf = (id: string): FolderNode[] => {
+    const root = rootOf(id);
+    if (!root || root.path === id) return [];
+    const trail = [rootNode(root)];
+    let path = root.path;
+    for (const part of id.slice(root.path.length + 1).split('/').slice(0, -1)) {
+      path = `${path}/${part}`;
+      trail.push(folderNode(path, part, true));
+    }
+    return trail;
+  };
+
+  /** The first search reads every name in storage; later ones reuse them. */
+  let indexed = false;
+
   return {
     rootLabel: 'Storage',
     nested: true,
@@ -46,22 +74,35 @@ export function createStorageFolderSource(options: Options = {}): FolderSource {
       }
       return (await FolderAccess.listEntries(node.id))
         .filter((e) => e.isDirectory || showFile(e.name))
-        .map((e) =>
-          e.isDirectory
-            ? folderNode(e.path, e.name, e.hasEntries)
-            : { id: e.path, name: e.name, hasChildren: false, isFile: true, caption: bytes(e.size), icon: fileIcon(e.name) },
-        );
+        .map(entryNode);
     },
     trailTo: async (id) => {
-      const root = (await loadRoots()).find((r) => id.startsWith(`${r.path}/`));
-      if (!root) return [];
-      const trail = [rootNode(root)];
-      let path = root.path;
-      for (const part of id.slice(root.path.length + 1).split('/').slice(0, -1)) {
-        path = `${path}/${part}`;
-        trail.push(folderNode(path, part, true));
-      }
-      return trail;
+      await loadRoots();
+      return trailOf(id);
+    },
+    search: async (query) => {
+      const volumes = await loadRoots();
+      const fresh = !indexed;
+      indexed = true;
+      const { entries, total } = await FolderAccess.searchStorage({
+        query,
+        files: showFile != null,
+        filePattern: typeof options.files === 'object' ? options.files.pattern : '',
+        // Nothing in the Android folder can be chosen when protected, and it can hold a great many files.
+        skip: options.protect ? volumes.map((r) => `${r.path}/Android`) : [],
+        limit: SEARCH_LIMIT,
+        fresh,
+      });
+      const shown = entries.filter((e) => e.isDirectory || showFile?.(e.name));
+      return {
+        total: total - (entries.length - shown.length),
+        hits: shown.map((e) => {
+          const parent = parentOf(e.path);
+          const where = volumes.find((r) => r.path === parent)?.name ?? storagePathLabel(parent);
+          const node = entryNode(e);
+          return { node: { ...node, caption: [where, node.caption].filter(Boolean).join(' · ') }, trail: trailOf(e.path) };
+        }),
+      };
     },
     describe: (ids) => (ids.length === 0 ? 'Nothing chosen' : ids.length === 1 ? storagePathLabel(ids[0]) : `${ids.length} chosen`),
   };

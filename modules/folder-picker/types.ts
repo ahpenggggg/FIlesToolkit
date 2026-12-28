@@ -15,6 +15,13 @@ export interface FolderNode {
   icon?: IconName;
 }
 
+/** A search result: the entry, and the folders from the top level down to the one holding it. */
+export interface FolderHit {
+  /** Its caption says where it is. */
+  node: FolderNode;
+  trail: FolderNode[];
+}
+
 /**
  * Where a tool's folders come from. Implement this to give a new tool the shared folder picker;
  * see createMediaFolderSource (media-library) and createStorageFolderSource (folder-access).
@@ -29,6 +36,11 @@ export interface FolderSource {
   children(node: FolderNode): Promise<FolderNode[]>;
   /** The folders from the top level down to the one holding `id`, to open the picker where it is. */
   trailTo?(id: string): Promise<FolderNode[]>;
+  /**
+   * Entries at any level whose name contains `query` (normalized, not empty), best matches first.
+   * `total` counts them all when only the first are returned.
+   */
+  search(query: string): Promise<{ hits: FolderHit[]; total: number }>;
   /** One line about a selection, e.g. "61 items". */
   describe(ids: string[], includeSubfolders: boolean): string;
   /** Whether a selection covers every folder (then it is saved as "all folders"). */
