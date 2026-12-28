@@ -13,6 +13,9 @@ export function isArchiveName(name: string): boolean {
   return /\.(zip|rar|7z|tar|tgz|tar\.gz|tar\.xz|tar\.bz2)$/.test(lower);
 }
 
+/** Matches every name isArchiveName accepts, and a few it doesn't: narrows down a search through all of storage. */
+export const ARCHIVE_NAME_PATTERN = '\\.(zip|rar|7z|tar|tgz|gz|xz|bz2|[0-9]+)$';
+
 /** The archive's name without its archive extension(s): "Photos.part1.rar" and "Photos.zip.001" give "Photos". */
 export function archiveBaseName(name: string): string {
   const stripped = name.replace(/\.\d+$/, '').replace(/(\.part\d+)?\.(zip|rar|7z|tgz|tar\.gz|tar\.xz|tar\.bz2|tar)$/i, '');

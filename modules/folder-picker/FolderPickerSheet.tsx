@@ -1,14 +1,27 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Checkbox, Divider, FastList, Icon, SelectAllNone, Sheet, ToggleRow, Txt, usePalette } from '@/ui';
-import type { FolderNode, FolderSource } from './types';
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { normalizeQuery } from '@/lib/search';
+import { Checkbox, Divider, FastList, Icon, SearchField, SelectAllNone, Sheet, ToggleRow, Txt, usePalette } from '@/ui';
+import type { FolderHit, FolderNode, FolderSource } from './types';
 
 /** How a row relates to the selection. */
 type Mark = 'explicit' | 'implied' | 'inside' | 'none';
 
+/** Typing pauses this long before a search runs. */
+const SEARCH_DELAY_MS = 150;
+
+/** What a search found; `q` is what was searched for. */
+interface Found {
+  q: string;
+  hits: FolderHit[];
+  total: number;
+  failed?: boolean;
+}
+
 /**
  * The one picker every tool uses for folders (and files). Entries are shown one level at a time
  * with a path bar (instead of ever-deeper indentation): tap a row to tick it, tap › to open it.
+ * The search box finds entries at every level, to tick right there or open where they are.
  *
  * multiple: tick any number; All / None (this level), a count and "Include subfolders" at the top.
  * single: choose exactly one.
@@ -53,6 +66,11 @@ export function FolderPickerSheet({
    */
   const [opening, setOpening] = useState<string | null>(null);
   const openingRef = useRef(false);
+  const [query, setQuery] = useState('');
+  const q = normalizeQuery(query);
+  const searching = q !== '';
+  /** The latest results; they stay on screen until those for the next letters are in. */
+  const [found, setFound] = useState<Found | null>(null);
   const includeSub = multiple && source.nested && (subfolderToggle ? sub : true);
   const canSelect = useCallback((n: FolderNode) => !n.blocked && (n.isFile ? selectable !== 'folders' : selectable !== 'files'), [selectable]);
 
@@ -112,24 +130,55 @@ export function FolderPickerSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (q === '') return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      source.search(q).then(
+        (r) => alive && setFound({ q, ...r }),
+        () => alive && setFound({ q, hits: [], total: 0, failed: true }),
+      );
+    }, SEARCH_DELAY_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [q, source]);
+
+  const search = (text: string) => {
+    setQuery(text);
+    if (normalizeQuery(text) === '') setFound(null);
+  };
+
   const current = trail[trail.length - 1] ?? null;
-  const items = levels[current?.id ?? ''];
+  const level = levels[current?.id ?? ''];
+  const hits = useMemo(() => found?.hits.map((h) => h.node), [found]);
+  /** The rows on screen: what was found, or the open folder's contents. */
+  const items = searching ? hits : level;
 
   const open = async (node: FolderNode) => {
     if (openingRef.current) return;
-    if (!levels[node.id]) {
+    // A search result opens where it is, so the folders above it are read too, for the path bar.
+    const above = found?.hits.find((h) => h.node.id === node.id)?.trail;
+    const missing = [...(above ?? []), node].filter((n) => !levels[n.id]);
+    if (missing.length > 0) {
       openingRef.current = true;
       setOpening(node.id);
-      try {
-        await load(node);
-      } catch {
-        setLevels((cur) => ({ ...cur, [node.id]: [] }));
-      } finally {
-        openingRef.current = false;
-        setOpening(null);
+      for (const n of missing) {
+        try {
+          await load(n);
+        } catch {
+          setLevels((cur) => ({ ...cur, [n.id]: [] }));
+        }
       }
+      openingRef.current = false;
+      setOpening(null);
     }
-    setTrail((t) => [...t, node]);
+    setTrail((t) => [...(above ?? t), node]);
+    if (above) {
+      Keyboard.dismiss();
+      search('');
+    }
   };
 
   const toggle = (id: string) => {
@@ -142,19 +191,49 @@ export function FolderPickerSheet({
     (n: FolderNode, mark: Mark) => {
       if (!canSelect(n) || mark === 'implied') {
         if (n.hasChildren) open(n);
-      } else toggle(n.id);
+      } else {
+        // The keyboard would cover the confirm button.
+        Keyboard.dismiss();
+        toggle(n.id);
+      }
     },
-    // open/toggle only use setters and the loaded levels; re-binding on levels is enough.
+    // open/toggle only use setters, the loaded levels and the results; re-binding on those is enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canSelect, levels, multiple],
+    [canSelect, levels, found, multiple],
   );
   const openRow = useCallback(
     (n: FolderNode) => {
       open(n);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [levels],
+    [levels, found],
   );
+
+  /** All: this level's entries; while searching, adds the results to what is ticked. */
+  const selectAll = () => {
+    const shown = (items ?? []).filter(canSelect).map((n) => n.id);
+    if (!searching) {
+      setSelected(shown);
+      setSub(true);
+      return;
+    }
+    const next = new Set([...selected, ...shown]);
+    // Results can sit inside one another: a folder that brings its subfolders covers those already.
+    const covered = (id: string) => {
+      for (let cut = id.lastIndexOf('/'); cut > 0; cut = id.lastIndexOf('/', cut - 1)) if (next.has(id.slice(0, cut))) return true;
+      return false;
+    };
+    setSelected(includeSub ? [...next].filter((id) => !covered(id)) : [...next]);
+  };
+
+  /** None: clears everything; while searching, only the results. */
+  const selectNone = () => {
+    const shown = new Set((items ?? []).map((n) => n.id));
+    setSelected((cur) => (searching ? cur.filter((id) => !shown.has(id)) : []));
+  };
+
+  const things = !source.nested ? 'albums' : selectable === 'folders' ? 'folders' : 'files and folders';
+  const note = !searching || !found ? null : found.total > found.hits.length ? `${found.hits.length} of ${found.total}` : `${found.total} found`;
 
   const confirm = () => {
     if (!multiple) onConfirm(selected.slice(0, 1), false);
@@ -176,18 +255,12 @@ export function FolderPickerSheet({
       }}
       tools={
         <>
+          <SearchField value={query} onChangeText={search} placeholder={`Search all ${things}`} note={note} style={styles.search} />
           {multiple && items ? (
             <View style={styles.tools}>
               <SelectAllNone
-                all={
-                  items.some(canSelect)
-                    ? () => {
-                        setSelected((items ?? []).filter(canSelect).map((n) => n.id));
-                        setSub(true);
-                      }
-                    : null
-                }
-                none={selected.length > 0 ? () => setSelected([]) : null}
+                all={items.some(canSelect) ? selectAll : null}
+                none={(searching ? items.some((n) => marks(n.id) === 'explicit') : selected.length > 0) ? selectNone : null}
               />
               <View style={{ flex: 1 }} />
               <Txt v="smallStrong" color={c.muted}>
@@ -200,7 +273,7 @@ export function FolderPickerSheet({
               <ToggleRow label="Include subfolders" icon="file-tree-outline" value={sub} onChange={setSub} />
             </View>
           ) : null}
-          {source.nested ? (
+          {source.nested && !searching ? (
             <PathBar rootLabel={source.rootLabel} trail={trail} disabled={opening != null} onGo={(depth) => setTrail((t) => t.slice(0, depth))} />
           ) : null}
         </>
@@ -210,17 +283,24 @@ export function FolderPickerSheet({
         <Txt color={c.muted} style={styles.message}>
           Folders could not be read. Check that FileToolkit is allowed to access them.
         </Txt>
+      ) : searching && found?.failed ? (
+        <Txt color={c.muted} style={styles.message}>
+          Search didn&apos;t work. Try again, or open folders one by one.
+        </Txt>
       ) : items == null || !ready ? (
         <ActivityIndicator style={{ marginTop: 40 }} color={c.accent} />
       ) : items.length === 0 ? (
         <Txt color={c.muted} style={styles.message}>
-          No folders here.
+          {searching ? `No ${things} match “${found?.q ?? q}”.` : 'No folders here.'}
         </Txt>
       ) : (
         <FastList
           data={items}
           keyExtractor={(n) => n.id}
           extraData={rowState}
+          resetKey={searching ? found?.q : ''}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingBottom: 16 }}
           ItemSeparatorComponent={RowDivider}
           labelFor={(n) => n.name}
@@ -332,6 +412,7 @@ function PathBar({ rootLabel, trail, disabled, onGo }: { rootLabel: string; trai
 }
 
 const styles = StyleSheet.create({
+  search: { marginHorizontal: 16, marginBottom: 12 },
   tools: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
   subRow: { marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   pathBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },

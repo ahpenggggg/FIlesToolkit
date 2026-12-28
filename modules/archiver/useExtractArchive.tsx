@@ -7,7 +7,7 @@ import { Card, Divider, FastList, Icon, Notice, PasswordField, SearchField, Sect
 import { baseName, createStorageFolderSource, ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { FolderPickerSheet, FolderScopeCard, type FolderSource } from '../folder-picker';
 import { Archiver, isPasswordError, type ArchiveInfo, type ArchiveItem } from './engine';
-import { archiveBaseName, isArchiveName } from './naming';
+import { ARCHIVE_NAME_PATTERN, archiveBaseName, isArchiveName } from './naming';
 import type { ArchiverSettings } from './settings';
 import type { ArchiveJob } from './useArchiveJob';
 
@@ -29,7 +29,7 @@ export function useExtractArchive(settings: ArchiverSettings, setSettings: (chan
   const [picker, setPicker] = useState<{ kind: 'archive' | 'folder'; source: FolderSource } | null>(null);
 
   const open = (kind: 'archive' | 'folder') => {
-    if (ensureAllFilesAccess()) setPicker({ kind, source: createStorageFolderSource(kind === 'archive' ? { files: isArchiveName } : {}) });
+    if (ensureAllFilesAccess()) setPicker({ kind, source: createStorageFolderSource(kind === 'archive' ? { files: { test: isArchiveName, pattern: ARCHIVE_NAME_PATTERN } } : {}) });
   };
 
   /** Lists the archive's contents (also used to unlock one whose names are encrypted). */

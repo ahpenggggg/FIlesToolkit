@@ -9,6 +9,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -34,6 +35,19 @@ class RenameOptions : Record {
     @Field val noun: String = "item"
     @Field val plural: String = "items"
     @Field val items: List<RenameRequest> = emptyList()
+}
+
+class SearchOptions : Record {
+    @Field val query: String = ""
+    /** Also find files, not only folders. */
+    @Field val files: Boolean = false
+    /** Only files whose name matches this pattern; "" = all. */
+    @Field val filePattern: String = ""
+    /** Folders left out, with everything inside. */
+    @Field val skip: List<String> = emptyList()
+    @Field val limit: Int = 200
+    /** Read storage again instead of using the names of the last search. */
+    @Field val fresh: Boolean = false
 }
 
 /** Shared folder access for the rename tools: permission, browsing, listing and safe renaming. */
@@ -101,6 +115,28 @@ class FolderAccessModule : Module() {
             }
         }
 
+        /** Visible folders (and files) anywhere in storage whose name contains the query, best matches first. */
+        AsyncFunction("searchStorage") { opts: SearchOptions, promise: Promise ->
+            run(promise, StorageSearch.worker) {
+                Storage.requireAccess()
+                val scope = StorageSearch.Scope(opts.files, opts.filePattern, opts.skip)
+                val found = StorageSearch.find(ctx, opts.query, scope, opts.limit, opts.fresh)
+                mapOf(
+                    "total" to found.total,
+                    "entries" to found.entries.map { e ->
+                        val path = e.path
+                        mapOf(
+                            "path" to path,
+                            "name" to e.name,
+                            "isDirectory" to e.isDirectory,
+                            "size" to (if (e.isDirectory) 0.0 else File(path).length().toDouble()),
+                            "hasEntries" to e.hasEntries,
+                        )
+                    },
+                )
+            }
+        }
+
         AsyncFunction("listFolder") { path: String, promise: Promise ->
             run(promise) {
                 val root = File(path)
@@ -123,8 +159,8 @@ class FolderAccessModule : Module() {
         OnDestroy { scope.cancel() }
     }
 
-    private fun run(promise: Promise, block: () -> Any?) {
-        scope.launch {
+    private fun run(promise: Promise, on: CoroutineDispatcher = Storage.worker, block: () -> Any?) {
+        scope.launch(on) {
             try {
                 promise.resolve(block())
             } catch (e: Throwable) {

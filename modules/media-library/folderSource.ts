@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { listSummary, plural } from '@/lib/format';
+import { matchRank, nameMatches } from '@/lib/search';
 import type { FolderNode, FolderSource } from '../folder-picker';
 import { MediaLibrary, type Folder } from './native';
 
@@ -28,15 +29,19 @@ export function folderSummary(ids: string[] | null, folders: Folder[] | null, in
 export function createMediaFolderSource(kind: 'any' | 'video' | 'photo'): FolderSource {
   let folders: Folder[] = [];
   const byParent = new Map<string, Folder[]>();
+  /** Each folder's parent, for those that have one. */
+  const parents = new Map<string, Folder>();
   let loaded: Promise<void> | null = null;
 
   const ensure = () =>
     (loaded ??= MediaLibrary.listFolders().then((all) => {
       folders = kind === 'video' ? all.filter((f) => f.totalVideos > 0) : kind === 'photo' ? all.filter((f) => f.totalPhotos > 0) : all;
-      const ids = new Set(folders.map((f) => f.id));
+      const byId = new Map(folders.map((f) => [f.id, f]));
       for (const f of folders) {
         const cut = f.id.lastIndexOf('/');
-        const parent = f.depth > 0 && cut > 0 && ids.has(f.id.slice(0, cut)) ? f.id.slice(0, cut) : '';
+        const holder = f.depth > 0 && cut > 0 ? byId.get(f.id.slice(0, cut)) : undefined;
+        if (holder) parents.set(f.id, holder);
+        const parent = holder?.id ?? '';
         byParent.set(parent, [...(byParent.get(parent) ?? []), f]);
       }
     }));
@@ -51,6 +56,12 @@ export function createMediaFolderSource(kind: 'any' | 'video' | 'photo'): Folder
     };
   };
 
+  const trailOf = (f: Folder): FolderNode[] => {
+    const trail: FolderNode[] = [];
+    for (let up = parents.get(f.id); up; up = parents.get(up.id)) trail.unshift(toNode(up, !parents.has(up.id)));
+    return trail;
+  };
+
   return {
     rootLabel: Platform.OS === 'android' ? 'All folders' : 'Albums',
     nested: Platform.OS === 'android',
@@ -61,6 +72,19 @@ export function createMediaFolderSource(kind: 'any' | 'video' | 'photo'): Folder
     children: async (node) => {
       await ensure();
       return (byParent.get(node.id) ?? []).map((f) => toNode(f, false));
+    },
+    search: async (q) => {
+      await ensure();
+      const hits = folders
+        .filter((f) => nameMatches(f.name, q))
+        .sort((a, b) => matchRank(a.name, q) - matchRank(b.name, q))
+        .map((f) => {
+          const node = toNode(f, false);
+          // The path without the folder's own name; albums and top folders have none.
+          const where = f.path.includes('/') && Platform.OS === 'android' ? f.path.slice(0, f.path.lastIndexOf('/')).split('/').join(' / ') : null;
+          return { node: { ...node, caption: [where, node.caption].filter(Boolean).join(' · ') }, trail: trailOf(f) };
+        });
+      return { hits, total: hits.length };
     },
     describe: (ids, includeSubfolders) => {
       // An empty selection here is "nothing yet", not "all folders".

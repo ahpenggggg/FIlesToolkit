@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { errorMessage, isCancelled } from './errors.ts';
 import { listSummary, plural } from './format.ts';
-import { nameMatches, normalizeQuery } from './search.ts';
+import { matchRank, nameMatches, normalizeQuery } from './search.ts';
 import { toggled } from './sets.ts';
 
 test('plural picks the word for the count', () => {
@@ -41,4 +41,9 @@ test('search matches names containing the text, ignoring case and outer spaces',
   assert.equal(nameMatches('xabc-12y', q), true);
   assert.equal(nameMatches('ABD-123.mp4', q), false);
   assert.equal(nameMatches('anything', normalizeQuery('   ')), true);
+});
+
+test('matchRank puts whole names first, then starts', () => {
+  const names = ['My Camera', 'Camera roll', 'camera'];
+  assert.deepEqual([...names].sort((a, b) => matchRank(a, 'camera') - matchRank(b, 'camera')), ['camera', 'Camera roll', 'My Camera']);
 });
