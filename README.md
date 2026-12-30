@@ -8,7 +8,7 @@ On-device tools for tidying a phone, in one React Native / Expo app (Android and
 | **Compress video** (Android) | Re-encodes videos with one *High quality* preset (original resolution and frame rate, RF 24, preset medium) in H.265 (x265, default) or H.264 (x264), in the background with a progress notification. |
 | **Compress images** (Android) | Shrinks PNG and JPEG files losslessly, in place: PNGs with [oxipng](https://github.com/oxipng/oxipng), photos with mozjpeg's `jpegtran`. Every pixel, the date, location, colour profile, HDR gain map and other metadata stay as they were, and each result is checked against the original before it replaces it. Optionally resizes photos over 2560 px, strips metadata (keeping the date) or drops HDR gain maps. |
 | **Storage analyser** (Android) | Shows what fills the storage: space used and free, how much each kind of file takes (videos, photos, audio, documents, archives, installers, other, and what apps and the system keep out of sight), folders by size to drill into, and the largest files. Read only; its *Free up space* card opens a cleaner (pick one when there are several) or the tool for the biggest kind of file. |
-| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash, which it can also **restore** under the files' own names. Anything over 50 MB is listed to check first. |
+| **System cleaner** (Android) | Finds and deletes files nothing uses any more: leftovers of removed apps, expired Trash, unfinished saves and downloads, leftover APK installers, computer leftovers, logs, backup copies, empty files and folders, and (when turned on) everything still in Trash, which it can also **restore** under the files' own names. Anything over 50 MB is listed to check first. Results show as a list or as thumbnails. |
 | **Folder names** | Renames each child folder of a picked folder from its photo and video count, e.g. `1V20P` or `JAMES_22V21P`. |
 | **File names** | Groups files with look-alike names so each group can be renamed in one go: `NAME_00001.jpg`, `NAME_00002.mp4`, … The name is always in capitals, whatever is typed (`bali` → `BALI_00001`). |
 | **Archives** (Android) | Creates ZIPs from files and folders, with an AES-256 password and/or split into parts; extracts ZIP (incl. split and password), RAR 4/5 (incl. password and multi-part) and 7Z. |
@@ -67,7 +67,8 @@ src/app/                 Expo Router routes: _layout.tsx (stack), index.tsx (hom
 src/shell/               PermissionGate.tsx (launch permission check)
 src/ui/                  Design system: theme.ts (brand colours, type), components.tsx (ToolScreen and
                          every shared control), Sheet.tsx (the full-screen sheet behind every picker),
-                         FastList.tsx (FlashList with fast scroller and back-to-top button)
+                         FastList.tsx (FlashList with fast scroller and back-to-top button),
+                         FileGrid.tsx (thumbnail tiles and the list / thumbnails switch in System cleaner)
 src/lib/                 settings.ts (persisted state, AsyncStorage), tasks.ts (one task at a time), lastTool.ts,
                          format.ts (sizes, plurals), errors.ts (native error codes), sets.ts
 modules/
