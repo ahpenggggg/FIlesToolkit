@@ -20,14 +20,16 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object ExactCopies {
 
-    /** Sets of identical items (each set ≥ 2). */
+    /** Sets of identical items (each set ≥ 2). [withinFolders]: only copies in the same folder count. */
     suspend fun find(
         ctx: Context,
         items: List<MediaItem>,
         cache: HashCache,
+        withinFolders: Boolean,
         onProgress: (done: Int, total: Int) -> Unit,
     ): List<List<MediaItem>> = coroutineScope {
-        val candidates = items.filter { it.size > 0 }.groupBy { it.size }.values.filter { it.size > 1 }.flatten()
+        fun place(item: MediaItem) = if (withinFolders) item.dir else ""
+        val candidates = items.filter { it.size > 0 }.groupBy { place(it) to it.size }.values.filter { it.size > 1 }.flatten()
         val total = candidates.size
         if (total == 0) return@coroutineScope emptyList()
         val done = AtomicInteger(0)
@@ -42,7 +44,7 @@ object ExactCopies {
                 }
             }
         }.awaitAll().filterNotNull()
-        digests.groupBy({ (item, digest) -> "${item.size}:$digest" }, { it.first }).values.filter { it.size > 1 }
+        digests.groupBy({ (item, digest) -> Triple(place(item), item.size, digest) }, { it.first }).values.filter { it.size > 1 }
     }
 
     private suspend fun digest(ctx: Context, item: MediaItem): String? {

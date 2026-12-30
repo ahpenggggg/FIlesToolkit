@@ -47,6 +47,24 @@ object DuplicateFinder {
         .thenByDescending { it.size }
         .thenBy { it.dateTaken.takeIf { t -> t > 0 } ?: (it.dateModified * 1000) }
 
+    /** [find] for each folder on its own: a group never holds items of two folders. Each set of [exact] is of one folder. */
+    fun findWithinFolders(
+        entries: List<Pair<MediaItem, Signature>>,
+        exact: List<List<MediaItem>>,
+        threshold: Double,
+        onProgress: (done: Int, total: Int) -> Unit,
+    ): List<DupGroup> {
+        val byDir = entries.groupBy { it.first.dir }
+        val exactByDir = exact.groupBy { it.first().dir }
+        var before = 0
+        return (byDir.keys + exactByDir.keys).flatMap { dir ->
+            val own = byDir[dir].orEmpty()
+            val groups = find(own, exactByDir[dir].orEmpty(), threshold) { d, _ -> onProgress(before + d, entries.size) }
+            before += own.size
+            groups
+        }
+    }
+
     /**
      * @param exact sets of byte-identical items ([ExactCopies]). Only the best of each set is compared by look;
      * the others join its group as exact copies, and a set that looks like nothing else is a group of its own.

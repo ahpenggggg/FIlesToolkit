@@ -15,6 +15,7 @@ import {
   ProgressCard,
   SearchField,
   SectionLabel,
+  Segmented,
   StatRow,
   ToggleRow,
   ToolScreen,
@@ -33,9 +34,13 @@ import { useSavedScan } from '@/lib/leave';
 import { useTaskLock } from '@/lib/tasks';
 import { MediaLibrary, trashName, useMediaScope } from '../media-library';
 import { Duplicates, type DupGroup, type DupMember } from './engine';
-import { DEFAULT_DUPE_SETTINGS, type DupeSettings } from './settings';
+import { naturalCompare } from '../file-rename/grouping.ts';
+import { DEFAULT_DUPE_SETTINGS, type DupeMode, type DupeSettings } from './settings';
 
 type Phase = 'setup' | 'scanning' | 'results';
+
+/** A line of the results: a folder's heading (Within folders only) or a group. */
+type Row = { type: 'folder'; folder: string; groups: DupGroup[] } | { type: 'group'; group: DupGroup };
 
 export default function DuplicatesScreen() {
   const c = usePalette();
@@ -45,15 +50,18 @@ export default function DuplicatesScreen() {
   const [groups, setGroups] = useState<DupGroup[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  // iOS has albums, not folders: an item can be in several, so there it is always compared across.
+  const within = Platform.OS === 'android' && settings.mode === 'within';
   useTaskLock('duplicates', phase === 'scanning' || deleting);
 
   // Groups found but not acted on can be saved when leaving, and are back next time.
-  const saved = useSavedScan<{ folderIds: string[] | null; includeSubfolders: boolean; groups: DupGroup[]; selected: Set<string> }>('duplicates', {
+  const saved = useSavedScan<{ mode?: DupeMode; folderIds: string[] | null; includeSubfolders: boolean; groups: DupGroup[]; selected: Set<string> }>('duplicates', {
     hasScan: phase === 'results' && groups.length > 0,
     ready: settingsReady,
-    snapshot: () => ({ folderIds: settings.folderIds, includeSubfolders: settings.includeSubfolders, groups, selected }),
+    snapshot: () => ({ mode: settings.mode, folderIds: settings.folderIds, includeSubfolders: settings.includeSubfolders, groups, selected }),
     restore: (s) => {
-      setSettings((cur) => ({ ...cur, folderIds: s.folderIds, includeSubfolders: s.includeSubfolders }));
+      // Scans saved before there were modes were across folders.
+      setSettings((cur) => ({ ...cur, mode: s.mode ?? 'across', folderIds: s.folderIds, includeSubfolders: s.includeSubfolders }));
       setGroups(s.groups);
       setSelected(s.selected);
       setPhase('results');
@@ -66,8 +74,12 @@ export default function DuplicatesScreen() {
     includeSubfolders: settings.includeSubfolders,
     onChange: (folderIds, includeSubfolders) => setSettings((s) => ({ ...s, folderIds, includeSubfolders })),
     deniedMessage: 'Allow access to your photos and videos to scan for duplicates.',
-    caption: 'Items are only compared with others inside the chosen folders.',
-    prompt: 'Scan all folders or only some. Items are only compared within the chosen folders.',
+    caption: within
+      ? 'Each folder is checked on its own.'
+      : Platform.OS === 'android' && settings.folderIds?.length === 1 && !settings.includeSubfolders
+        ? 'Subfolders are left out, so there is only one folder to check. Tap Change and turn on Include subfolders to compare between them.'
+        : 'Items are only compared with others inside the chosen folders.',
+    prompt: within ? 'Scan all folders or only some. Each folder is checked on its own.' : 'Scan all folders or only some. Items are only compared within the chosen folders.',
   });
 
   useEffect(() => {
@@ -87,6 +99,7 @@ export default function DuplicatesScreen() {
           threshold: settings.threshold / 100,
           photos: settings.photos,
           videos: settings.videos,
+          withinFolders: within,
         });
         setGroups(result);
         setSelected(defaultSelection(result));
@@ -106,6 +119,7 @@ export default function DuplicatesScreen() {
     () => groups.filter((g) => g.members.some((m) => nameMatches(m.name, search.q) || nameMatches(m.folder, search.q))),
     [groups, search.q],
   );
+  const rows = useMemo(() => (within ? folderRows(found) : found.map((group): Row => ({ type: 'group', group }))), [found, within]);
   /** Auto-select for the groups shown: their copies' ticks are redone, other groups keep theirs. */
   const autoSelect = () =>
     setSelected((cur) => {
@@ -116,19 +130,21 @@ export default function DuplicatesScreen() {
     });
 
   const selectedBytes = useMemo(
-    () => groups.flatMap((g) => g.members).filter((m) => selected.has(m.id)).reduce((n, m) => n + m.size, 0),
+    () => totalSize(selectedIn(groups, selected)),
     [groups, selected],
   );
   const renames = useMemo(() => plannedRenames(groups, selected), [groups, selected]);
-  const orphanGroups = useMemo(() => groups.filter((g) => g.members.every((m) => selected.has(m.id))).length, [groups, selected]);
 
-  const doDelete = async () => {
-    const ids = [...selected];
+  /** Moves the ticked copies of [from] (all groups, or one folder's) to Trash. */
+  const doDelete = async (from: DupGroup[]) => {
+    const ids = selectedIn(from, selected).map((m) => m.id);
     setDeleting(true);
     try {
       const moved = await MediaLibrary.trash(ids);
       if (moved.length === 0) return;
       saved.acted();
+      // Other folders still wait to be cleaned: leaving asks about them.
+      if (from.length < groups.length) saved.scanned();
       const gone = new Set(moved);
       // Trash first: it frees the sorted name for the kept copy that takes it. Only renames whose sorted copy
       // really went (a cancelled batch keeps its items).
@@ -151,7 +167,7 @@ export default function DuplicatesScreen() {
           .filter((g) => g.members.length >= 2),
       );
       setSelected((cur) => new Set([...cur].filter((id) => !gone.has(id))));
-      const freed = groups.flatMap((g) => g.members).filter((m) => gone.has(m.id)).reduce((n, m) => n + m.size, 0);
+      const freed = totalSize(selectedIn(groups, gone));
       const lines = [`${plural(moved.length, 'item')} moved to ${trashName()} · ${bytes(freed)} freed`];
       if (moved.length < ids.length) lines.push(`${plural(ids.length - moved.length, 'item')} not moved (cancelled); still selected.`);
       if (renamed.length > 0) lines.push(`${plural(renamed.length, 'kept copy', 'kept copies')} took the sorted name.`);
@@ -164,13 +180,14 @@ export default function DuplicatesScreen() {
     }
   };
 
-  const onDelete = () => {
+  const onDelete = (from: DupGroup[]) => {
+    const orphanGroups = from.filter((g) => g.members.every((m) => selected.has(m.id))).length;
     if (orphanGroups > 0) {
       Alert.alert('No copy kept', `In ${plural(orphanGroups, 'group')} every copy is selected, so nothing from them will be kept.`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete anyway', style: 'destructive', onPress: doDelete },
+        { text: 'Delete anyway', style: 'destructive', onPress: () => doDelete(from) },
       ]);
-    } else doDelete();
+    } else doDelete(from);
   };
 
   // ---------- render ----------
@@ -215,23 +232,24 @@ export default function DuplicatesScreen() {
             label={`Move ${selected.size} to ${trashName()} · ${bytes(selectedBytes)}`}
             icon="trash-can-outline"
             variant="danger"
-            onPress={onDelete}
+            onPress={() => onDelete(groups)}
             disabled={selected.size === 0}
             loading={deleting}
           />
         }
       >
         <FastList
-          data={found}
-          keyExtractor={(g) => g.id}
-          extraData={renames}
+          data={rows}
+          keyExtractor={(r) => (r.type === 'folder' ? `folder:${r.folder}` : r.group.id)}
+          getItemType={(r) => r.type}
+          extraData={{ selected, renames, deleting }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
           ItemSeparatorComponent={Gap}
           backToTop
           resetKey={search.q}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState icon="magnify" title={`No groups match “${search.q}”`} />}
-          labelFor={(g) => g.members[0].folder}
+          labelFor={(r) => (r.type === 'folder' ? r.folder : r.group.members[0].folder)}
           ListHeaderComponent={
             <View style={{ gap: 12, paddingBottom: 12 }}>
               <SavedScanNotice savedAt={saved.savedAt} onDiscard={saved.discard} />
@@ -263,7 +281,13 @@ export default function DuplicatesScreen() {
               </View>
             </View>
           }
-          renderItem={({ item }) => <GroupCard group={item} selected={selected} renames={renames} onToggle={toggle} />}
+          renderItem={({ item: r }) =>
+            r.type === 'folder' ? (
+              <FolderHead folder={r.folder} groups={r.groups} selected={selected} disabled={deleting} onClean={onDelete} />
+            ) : (
+              <GroupCard group={r.group} showFolders={!within} selected={selected} renames={renames} onToggle={toggle} />
+            )
+          }
         />
       </ToolScreen>
     );
@@ -287,6 +311,24 @@ export default function DuplicatesScreen() {
         title="Find look-alike photos & videos."
         body="Groups copies and near-identical photos and videos, keeps the best of each and selects the rest. Names you gave, like BALI_00001, win over camera names."
       />
+      {Platform.OS === 'android' ? (
+        <Card style={{ gap: 12 }}>
+          <SectionLabel>Compare</SectionLabel>
+          <Segmented
+            options={[
+              { key: 'within', label: 'Within folders' },
+              { key: 'across', label: 'Across folders' },
+            ]}
+            value={settings.mode}
+            onChange={(mode) => setSettings((s) => ({ ...s, mode }))}
+          />
+          <Txt v="caption" color={c.muted}>
+            {within
+              ? 'Finds copies that sit in the same folder and lists them folder by folder. Copies in different folders, subfolders included, are left alone.'
+              : 'Compares everything you choose together. Pick one folder to find copies between its subfolders.'}
+          </Txt>
+        </Card>
+      ) : null}
       {scope.card}
 
       <Card>
@@ -333,13 +375,55 @@ export default function DuplicatesScreen() {
   );
 }
 
+/** A folder's heading in Within folders, with a button that cleans only that folder. */
+function FolderHead({
+  folder,
+  groups,
+  selected,
+  disabled,
+  onClean,
+}: {
+  folder: string;
+  /** The folder's groups shown (a search narrows them). */
+  groups: DupGroup[];
+  selected: Set<string>;
+  disabled: boolean;
+  onClean: (groups: DupGroup[]) => void;
+}) {
+  const c = usePalette();
+  const ticked = selectedIn(groups, selected);
+  return (
+    <View style={styles.folderHead}>
+      <Icon name="folder-outline" size={22} color={c.accent} />
+      <View style={{ flex: 1 }}>
+        <Txt v="bodyStrong" numberOfLines={2} ellipsizeMode="head">
+          {folder}
+        </Txt>
+        <Txt v="caption" color={c.muted}>
+          {`${plural(groups.length, 'group')} · ${ticked.length} selected`}
+        </Txt>
+      </View>
+      <Button
+        label={ticked.length > 0 ? `Clean · ${bytes(totalSize(ticked))}` : 'Clean'}
+        icon="trash-can-outline"
+        variant="secondary"
+        size="sm"
+        disabled={disabled || ticked.length === 0}
+        onPress={() => onClean(groups)}
+      />
+    </View>
+  );
+}
+
 function GroupCard({
   group,
+  showFolders,
   selected,
   renames,
   onToggle,
 }: {
   group: DupGroup;
+  showFolders: boolean;
   selected: Set<string>;
   renames: Map<string, string>;
   onToggle: (id: string) => void;
@@ -356,9 +440,11 @@ function GroupCard({
         <Txt v="heading" style={{ flex: 1 }}>{`${group.members.length} similar ${isVideo ? 'videos' : 'photos'}`}</Txt>
         {all ? <Pill label="Nothing kept" tone="warn" icon="alert-outline" /> : <Pill label={`Frees ${bytes(reclaim)}`} tone="accent" />}
       </View>
-      <Txt v="caption" color={c.muted} numberOfLines={1} style={{ paddingHorizontal: 16 }}>
-        {folders.join(' · ')}
-      </Txt>
+      {showFolders ? (
+        <Txt v="caption" color={c.muted} numberOfLines={1} style={{ paddingHorizontal: 16 }}>
+          {folders.join(' · ')}
+        </Txt>
+      ) : null}
       {all ? (
         <Txt v="caption" color={c.warn} style={{ paddingHorizontal: 16 }}>
           Every copy selected — nothing will be kept
@@ -439,6 +525,23 @@ function Tile({
 
 const Gap = () => <View style={{ height: 12 }} />;
 
+/** Groups under their folder's heading, folders in natural order. Every group is of one folder (Within folders). */
+function folderRows(groups: DupGroup[]): Row[] {
+  const byFolder = new Map<string, DupGroup[]>();
+  for (const g of groups) {
+    const folder = g.members[0].folder;
+    const own = byFolder.get(folder);
+    if (own) own.push(g);
+    else byFolder.set(folder, [g]);
+  }
+  return [...byFolder]
+    .sort(([a], [b]) => naturalCompare(a, b))
+    .flatMap(([folder, own]): Row[] => [{ type: 'folder', folder, groups: own }, ...own.map((group): Row => ({ type: 'group', group }))]);
+}
+
+const selectedIn = (groups: DupGroup[], selected: Set<string>) => groups.flatMap((g) => g.members).filter((m) => selected.has(m.id));
+const totalSize = (members: DupMember[]) => members.reduce((n, m) => n + m.size, 0);
+
 /** Every copy but the best, except {ALLCAPS}_{number} names: those go only when the user ticks them. */
 function defaultSelection(groups: DupGroup[]) {
   return new Set(groups.flatMap((g) => g.members.slice(1).filter((m) => !m.renamed).map((m) => m.id)));
@@ -466,6 +569,7 @@ const extension = (name: string) => (name.lastIndexOf('.') > 0 ? name.slice(name
 const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   scale: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
+  folderHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8 },
   groupHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tile: { width: 120, height: 120, borderRadius: radius.md + 2, overflow: 'hidden', borderWidth: 3 },
   badge: {
