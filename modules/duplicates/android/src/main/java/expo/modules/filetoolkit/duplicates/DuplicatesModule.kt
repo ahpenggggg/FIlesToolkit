@@ -34,6 +34,8 @@ class ScanOptions : Record {
     @Field val threshold: Double = 0.8
     @Field val photos: Boolean = true
     @Field val videos: Boolean = true
+    /** Compare items only with others in the same folder. */
+    @Field val withinFolders: Boolean = false
 }
 
 /** Duplicates: fingerprints photos and videos and groups the ones that look alike. */
@@ -102,11 +104,16 @@ class DuplicatesModule : Module() {
             Log.i(TAG, "fingerprints: ${items.size} items (${items.count { it.isVideo }} videos, $cached cached), " +
                 "${entries.size} hashed, ${entries.count { it.second.usable }} usable, ${entries.count { it.second.hasAudio }} with sound, ${t1 - t0} ms")
             progress("Finding exact copies", 0, 0)
-            val exact = ExactCopies.find(ctx, items, contents) { d, t -> progress("Finding exact copies", d, t) }
+            val exact = ExactCopies.find(ctx, items, contents, o.withinFolders) { d, t -> progress("Finding exact copies", d, t) }
 
             progress("Comparing", 0, entries.size)
             val t2 = System.currentTimeMillis()
-            val groups = DuplicateFinder.find(entries, exact, o.threshold) { d, t -> progress("Comparing", d, t) }
+            val onCompared = { d: Int, t: Int -> progress("Comparing", d, t) }
+            val groups = if (o.withinFolders) {
+                DuplicateFinder.findWithinFolders(entries, exact, o.threshold, onCompared)
+            } else {
+                DuplicateFinder.find(entries, exact, o.threshold, onCompared)
+            }
             val t3 = System.currentTimeMillis()
             Log.i(TAG, "exact copies: ${exact.size} sets, ${t2 - t1} ms; comparing: ${groups.size} groups " +
                 "(${groups.count { it.isVideo }} video), ${groups.sumOf { it.members.size }} items, ${t3 - t2} ms; total ${t3 - t0} ms")

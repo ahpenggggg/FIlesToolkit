@@ -27,6 +27,8 @@ export interface ScanOptions {
   threshold: number;
   photos: boolean;
   videos: boolean;
+  /** Compare items only with others in the same folder. Android only (iOS albums aren't folders). */
+  withinFolders: boolean;
 }
 
 export type ScanProgressEvent = { stage: string; done: number; total: number };
