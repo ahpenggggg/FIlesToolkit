@@ -13,15 +13,19 @@ import {
   Checkbox,
   EmptyState,
   FastList,
+  FileSearch,
+  FileTile,
   Hero,
   Icon,
   Notice,
-  SearchField,
   Pill,
   ProgressCard,
+  TILE_GAP,
   ToolScreen,
   Txt,
+  gridContent,
   radius,
+  useGridColumns,
   usePalette,
   type Progress,
   SelectAllNone,
@@ -38,6 +42,8 @@ import { DEFAULT_HUAWEI_SETTINGS, type HuaweiSettings } from './settings';
 export default function HuaweiScreen() {
   const c = usePalette();
   const [settings, setSettings] = usePersistentState<HuaweiSettings>('huawei.settings', DEFAULT_HUAWEI_SETTINGS);
+  const grid = settings.view === 'grid';
+  const columns = useGridColumns();
   const [access, setAccess] = useState(hasAllFilesAccess);
   const [roots, setRoots] = useState<Root[] | null>(null);
   const [path, setPath] = useState<string | null>(null);
@@ -228,7 +234,7 @@ export default function HuaweiScreen() {
     ) : null;
 
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, grid && { paddingHorizontal: TILE_GAP }]}>
       {deleting ? <ProgressCard progress={progress} onCancel={() => HuaweiCleaner?.cancel()} /> : null}
       {locked ? <Notice tone="warn" message="Apps keep their data in the Android folder, so nothing in it can be deleted here." /> : null}
       {listing && listing.copies.length > 0 && !locked ? (
@@ -280,7 +286,9 @@ export default function HuaweiScreen() {
         <>
           {bar}
           {entries.length > 0 ? (
-            <SearchField
+            <FileSearch
+              view={settings.view}
+              onChangeView={(view) => setSettings((s) => ({ ...s, view }))}
               value={search.query}
               onChangeText={setQuery}
               placeholder="Search this folder"
@@ -302,10 +310,13 @@ export default function HuaweiScreen() {
         )
       ) : (
         <FastList
+          // The two views lay out differently: each starts its own list.
+          key={grid ? `grid${columns}` : 'list'}
+          numColumns={grid ? columns : 1}
           data={found}
           keyExtractor={(e) => e.path}
           extraData={{ selected, blocked, deleting }}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={grid ? gridContent : styles.content}
           resetKey={`${path}\n${search.q}`}
           keyboardShouldPersistTaps="handled"
           backToTop
@@ -320,9 +331,10 @@ export default function HuaweiScreen() {
                   : 'Nothing visible here. Hidden files are not shown.'}
             </Txt>
           }
-          renderItem={({ item }) => (
-            <EntryRow entry={item} selected={selected.has(item.path)} locked={blocked(item)} onPress={press} onToggle={toggle} />
-          )}
+          renderItem={({ item }) => {
+            const Item = grid ? EntryTile : EntryRow;
+            return <Item entry={item} selected={selected.has(item.path)} locked={blocked(item)} onPress={press} onToggle={toggle} />;
+          }}
         />
       )}
     </ToolScreen>
@@ -338,25 +350,42 @@ function Intro() {
   );
 }
 
-const EntryRow = memo(function EntryRow({
-  entry,
-  selected,
-  locked,
-  onPress,
-  onToggle,
-}: {
+interface EntryProps {
   entry: Entry;
   selected: boolean;
   locked: boolean;
   onPress: (e: Entry) => void;
   onToggle: (e: Entry) => void;
-}) {
+}
+
+const itemCount = (entry: Entry) => (entry.items > 0 ? plural(entry.items, 'item') : 'Empty');
+
+/** An entry in the thumbnail view; works like a row. */
+const EntryTile = memo(function EntryTile({ entry, selected, locked, onPress, onToggle }: EntryProps) {
+  const c = usePalette();
+  const folder = entry.isDirectory && !entry.link;
+  return (
+    <FileTile
+      file={entry}
+      name={displayName(entry)}
+      icon={entryIcon(entry)}
+      iconColor={folder ? c.accent : entry.copy ? c.warn : c.muted}
+      detail={folder ? itemCount(entry) : entry.copy ? `Trash copy · ${bytes(entry.size)}` : bytes(entry.size)}
+      detailColor={entry.copy ? c.warn : undefined}
+      mark={entry.copy ? 'delete-restore' : undefined}
+      selected={selected}
+      locked={locked}
+      onPress={() => onPress(entry)}
+      onToggle={() => onToggle(entry)}
+    />
+  );
+});
+
+const EntryRow = memo(function EntryRow({ entry, selected, locked, onPress, onToggle }: EntryProps) {
   const c = usePalette();
   const folder = entry.isDirectory && !entry.link;
   const detail = folder
-    ? entry.items > 0
-      ? plural(entry.items, 'item')
-      : 'Empty'
+    ? itemCount(entry)
     : [bytes(entry.size), shortDate(entry.modified)].filter(Boolean).join(' · ');
   return (
     <Pressable

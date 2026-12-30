@@ -15,18 +15,22 @@ import {
   Divider,
   EmptyState,
   FastList,
+  FileSearch,
+  FileTile,
   Hero,
   Icon,
   Notice,
   Pill,
   ProgressCard,
-  SearchField,
   SectionLabel,
   StatRow,
   ToggleRow,
+  TILE_GAP,
   ToolScreen,
   Txt,
+  gridContent,
   radius,
+  useGridColumns,
   usePalette,
   type Progress,
   SelectAllNone,
@@ -34,7 +38,7 @@ import {
 } from '@/ui';
 import { ensureAllFilesAccess, parentOf, storagePathLabel } from '../folder-access';
 import { Cleaner, type CleanItem, type CleanKind } from './engine';
-import { KINDS, apkLabel, defaultSelection, displayName, isRestorable, needsReview, resultRows, type ResultRow } from './model';
+import { KINDS, apkLabel, kindInfo, defaultSelection, displayName, isRestorable, needsReview, resultRows, type ResultRow } from './model';
 import { ReviewSheet } from './ReviewSheet';
 import { DEFAULT_CLEANER_SETTINGS, type CleanerSettings } from './settings';
 
@@ -42,6 +46,8 @@ type Phase = 'setup' | 'scanning' | 'results';
 
 export default function CleanerScreen() {
   const [settings, setSettings] = usePersistentState<CleanerSettings>('cleaner.settings', DEFAULT_CLEANER_SETTINGS);
+  const grid = settings.view === 'grid';
+  const columns = useGridColumns();
   const [phase, setPhase] = useState<Phase>('setup');
   const [progress, setProgress] = useState<Progress>({ stage: 'Scanning', done: 0, total: 0 });
   const [items, setItems] = useState<CleanItem[]>([]);
@@ -217,7 +223,9 @@ export default function CleanerScreen() {
         scroll={false}
         rescan={{ onPress: scan, disabled: cleaning }}
         top={
-          <SearchField
+          <FileSearch
+            view={settings.view}
+            onChangeView={(view) => setSettings((s) => ({ ...s, view }))}
             value={search.query}
             onChangeText={search.setQuery}
             placeholder="Search names and folders"
@@ -249,18 +257,24 @@ export default function CleanerScreen() {
         }
       >
         <FastList
+          // The two views lay out differently: each starts its own list.
+          key={grid ? `grid${columns}` : 'list'}
+          numColumns={grid ? columns : 1}
+          overrideItemLayout={(layout, r, _index, max) => {
+            layout.span = r.type === 'head' ? max : 1;
+          }}
           data={rows}
           keyExtractor={(r) => r.key}
           getItemType={(r) => r.type}
           extraData={{ selected, reviewed, cleaning }}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={grid ? gridContent : styles.content}
           backToTop
           resetKey={search.q}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState icon="magnify" title={`Nothing matches “${search.q}”`} />}
           labelFor={(r) => titles.get(r.section) ?? null}
           ListHeaderComponent={
-            <View style={styles.header}>
+            <View style={[styles.header, grid && { paddingHorizontal: TILE_GAP }]}>
               <StatRow
                 items={[
                   { label: 'Found', value: String(items.length) },
@@ -295,6 +309,15 @@ export default function CleanerScreen() {
           renderItem={({ item: r }) =>
             r.type === 'head' ? (
               <SectionHead row={r} allOn={sectionAllOn(rows, r.section, selected, selectable)} disabled={cleaning} onSet={setSection} />
+            ) : grid ? (
+              <ItemTile
+                item={r.item}
+                review={r.review}
+                checked={reviewed.has(r.item.path)}
+                selected={selected.has(r.item.path)}
+                onPress={pressItem}
+                onReview={setReviewing}
+              />
             ) : (
               <ItemRow
                 item={r.item}
@@ -381,14 +404,7 @@ const SectionHead = memo(function SectionHead({
   );
 });
 
-const ItemRow = memo(function ItemRow({
-  item,
-  review,
-  checked,
-  selected,
-  onPress,
-  onReview,
-}: {
+interface ItemProps {
   item: CleanItem;
   review: boolean;
   /** Its contents were shown (items over 50 MB). */
@@ -396,7 +412,39 @@ const ItemRow = memo(function ItemRow({
   selected: boolean;
   onPress: (item: CleanItem) => void;
   onReview: (item: CleanItem) => void;
-}) {
+}
+
+/** An item in the thumbnail view; works like a row. */
+const ItemTile = memo(function ItemTile({ item, review, checked, selected, onPress, onReview }: ItemProps) {
+  const c = usePalette();
+  const apk = apkLabel(item);
+  return (
+    <FileTile
+      file={item}
+      name={displayName(item)}
+      icon={kindInfo(item.kind).icon}
+      detail={item.isDirectory && item.files === 0 ? 'Empty' : apk ? `${bytes(item.size)} · ${apk}` : bytes(item.size)}
+      selected={selected}
+      locked={review && !checked}
+      corner={
+        review ? (
+          <Pressable
+            onPress={() => onReview(item)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`${checked ? 'View' : 'Check'} ${displayName(item)}`}
+            style={[styles.look, { backgroundColor: c.surface }]}
+          >
+            <Icon name="file-eye-outline" size={18} color={checked ? c.accent : c.warn} />
+          </Pressable>
+        ) : null
+      }
+      onPress={() => onPress(item)}
+    />
+  );
+});
+
+const ItemRow = memo(function ItemRow({ item, review, checked, selected, onPress, onReview }: ItemProps) {
   const c = usePalette();
   const apk = apkLabel(item);
   const detail = item.isDirectory
@@ -441,6 +489,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionHead: { gap: 2, paddingTop: 16, paddingBottom: 8, paddingHorizontal: 4 },
+  look: { padding: 4, borderRadius: 8 },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
