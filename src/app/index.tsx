@@ -64,7 +64,7 @@ function ToolTile({ tool, width, detailed, running }: { tool: Tool; width: numbe
       accessibilityRole="button"
       accessibilityLabel={tool.title}
       accessibilityHint={running ? 'Running a task' : tool.summary}
-      style={({ pressed }) => [styles.tile, { width, backgroundColor: c.surface, borderColor: running ? tint : c.line, borderWidth: running ? 1.5 : StyleSheet.hairlineWidth, opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.tile, detailed && styles.detailed, { width, backgroundColor: c.surface, borderColor: running ? tint : c.line, borderWidth: running ? 1.5 : StyleSheet.hairlineWidth, opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={styles.tileTop}>
         <IconTile name={tool.icon} tint={tint} size={44} />
@@ -92,6 +92,8 @@ function ToolTile({ tool, width, detailed, running }: { tool: Tool; width: numbe
 }
 
 const styles = StyleSheet.create({
+  // Titles line up across a row, however long the texts under them are.
+  detailed: { justifyContent: 'flex-start' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   // logo-on-*.png is 1200×315 including its own padding.
   logo: { width: 183, height: 48, marginLeft: -12 },
