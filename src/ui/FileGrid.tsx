@@ -1,8 +1,9 @@
 import { Image } from 'expo-image';
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { pictureUri, previewKind } from '@/lib/preview';
 import { Checkbox, Icon, SearchField, Txt } from './components';
+import { usePageWidth } from './layout';
 import { radius, usePalette, type IconName } from './theme';
 
 export type FileView = 'list' | 'grid';
@@ -13,7 +14,7 @@ export const gridContent = { paddingHorizontal: 16 - TILE_GAP, paddingBottom: 24
 
 /** Tiles per row: 3 on a phone, more on wider screens. */
 export function useGridColumns(): number {
-  return Math.max(3, Math.floor(useWindowDimensions().width / 130));
+  return Math.max(3, Math.floor(usePageWidth() / 130));
 }
 
 /** Switches a file list between rows and thumbnails; its icon is the view it switches to. */

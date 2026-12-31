@@ -351,7 +351,7 @@ export default function CompressScreen() {
         extraData={rowState}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, flexGrow: 1 }}
         ListHeaderComponent={header}
-        ItemSeparatorComponent={Gap}
+        cards={8}
         backToTop
         resetKey={search.q}
         keyboardShouldPersistTaps="handled"
@@ -445,8 +445,6 @@ function DonePanel({ chosen, status, savedBytes, onDone }: { chosen: VideoAsset[
 }
 
 const PENDING: JobStatus = { kind: 'pending' };
-const Gap = () => <View style={{ height: 8 }} />;
-
 /** The video's system thumbnail, fetched once and cached as a small JPEG (cheap when scrolling fast). */
 function useThumbnail(id: string): string | null {
   const [uri, setUri] = useState<{ id: string; uri: string | null } | null>(null);

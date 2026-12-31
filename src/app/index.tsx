@@ -2,25 +2,30 @@ import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRunningTool } from '@/lib/tasks';
 import { TOOL_GROUPS, availableTools, type Tool } from '@/tools';
-import { DeviceChip, IconTile, Txt, radius, usePalette, useToolTint } from '@/ui';
+import { DeviceChip, IconTile, TABLET_MIN, Txt, radius, usePageInset, usePageWidth, usePalette, useToolTint } from '@/ui';
 
 const logoLight = require('../../assets/brand/logo-on-light.png');
 const logoDark = require('../../assets/brand/logo-on-dark.png');
 
 const PAD = 16;
 const GAP = 12;
+const HOME_MAX = 1200;
 
 /** Home: a grid of tools, kept together by group. */
 export default function Home() {
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const dark = useColorScheme() === 'dark';
-  const { width } = useWindowDimensions();
-  const tileWidth = Math.floor((width - PAD * 2 - GAP) / 2);
+  const width = usePageWidth();
+  const inset = usePageInset(HOME_MAX);
+  const tablet = width >= TABLET_MIN;
+  const columns = width >= 900 ? 4 : tablet ? 3 : 2;
+  const pad = (tablet ? 24 : PAD) + inset;
+  const tileWidth = Math.floor((width - pad * 2 - GAP * (columns - 1)) / columns);
   // Grouped tools sit side by side; what each does is in the info tip on its screen.
   const running = useRunningTool();
   const tools = [...availableTools()].sort((a, b) => TOOL_GROUPS.indexOf(a.group) - TOOL_GROUPS.indexOf(b.group));
@@ -33,7 +38,7 @@ export default function Home() {
   return (
     <ScrollView
       style={{ backgroundColor: c.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, paddingHorizontal: PAD, gap: 20 }}
+      contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, paddingHorizontal: pad, gap: 20 }}
     >
       <View style={styles.top}>
         {/* The artwork's background is the app background, so the logo sits flush. */}
@@ -43,14 +48,14 @@ export default function Home() {
 
       <View style={styles.grid}>
         {tools.map((tool) => (
-          <ToolTile key={tool.key} tool={tool} width={tileWidth} running={running === tool.key} />
+          <ToolTile key={tool.key} tool={tool} width={tileWidth} detailed={tablet} running={running === tool.key} />
         ))}
       </View>
     </ScrollView>
   );
 }
 
-function ToolTile({ tool, width, running }: { tool: Tool; width: number; running: boolean }) {
+function ToolTile({ tool, width, detailed, running }: { tool: Tool; width: number; /** Shows what the tool does. */ detailed: boolean; running: boolean }) {
   const c = usePalette();
   const tint = useToolTint(tool.key);
   return (
@@ -72,9 +77,16 @@ function ToolTile({ tool, width, running }: { tool: Tool; width: number; running
           </View>
         ) : null}
       </View>
-      <Txt v="heading" numberOfLines={2}>
-        {tool.title}
-      </Txt>
+      <View style={{ gap: 4 }}>
+        <Txt v="heading" numberOfLines={2}>
+          {tool.title}
+        </Txt>
+        {detailed ? (
+          <Txt v="small" color={c.muted} numberOfLines={3}>
+            {tool.summary}
+          </Txt>
+        ) : null}
+      </View>
     </Pressable>
   );
 }

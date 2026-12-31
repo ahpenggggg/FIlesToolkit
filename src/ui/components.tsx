@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextInputProps,
   type TextProps,
@@ -23,6 +24,7 @@ import { bytes } from '@/lib/format';
 import { leaveTool, leaveToHome } from '@/lib/leave';
 import { useBlockingTool } from '@/lib/tasks';
 import { toolOf, type ToolKey } from '@/tools';
+import { usePageInset } from './layout';
 import { alpha, mono, radius, type, usePalette, type IconName, type TypeVariant } from './theme';
 
 // ---------- text & icons ----------
@@ -97,6 +99,7 @@ export function ToolScreen({
   const c = usePalette();
   // One task at a time: while another tool's task runs, its notice takes the place of this tool's action.
   const blocking = useBlockingTool(tool);
+  const inset = usePageInset();
   return (
     // The window doesn't resize for the keyboard (edge-to-edge), so lift the content above it.
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
@@ -104,9 +107,9 @@ export function ToolScreen({
         tool={tool}
         right={rescan ? <Button label="Rescan" icon="refresh" variant="ghost" size="sm" disabled={rescan.disabled || blocking != null} onPress={rescan.onPress} /> : undefined}
       />
-      {top}
+      {top ? <View style={{ paddingHorizontal: inset }}>{top}</View> : null}
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.scroll, { paddingHorizontal: 16 + inset }]} keyboardShouldPersistTaps="handled">
           {children}
         </ScrollView>
       ) : (
@@ -143,14 +146,14 @@ function BusyElsewhere({ tool, from }: { tool: ToolKey; from: ToolKey }) {
   );
 }
 
-/** "Everything stays on this phone", one tap away behind a shield icon. */
+/** "Everything stays on this device", one tap away behind a shield icon. */
 export function DeviceChip() {
   return (
     <InfoTip
       icon="shield-lock-outline"
       size={24}
       label="On device"
-      text="Everything runs on this phone. Nothing is uploaded, and no account is needed."
+      text="Everything runs on this device. Nothing is uploaded, and no account is needed."
     />
   );
 }
@@ -201,12 +204,16 @@ export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
   return <View style={[{ height: StyleSheet.hairlineWidth, backgroundColor: c.line }, style]} />;
 }
 
+/** Buttons in the action bar get no wider than this. */
+const ACTION_MAX = 600;
+
 /** Sticky bar at the bottom of a tool for its main action. */
 export function ActionBar({ children }: { children: ReactNode }) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
+  const inset = usePageInset(ACTION_MAX);
   return (
-    <View style={[styles.actionBar, { paddingBottom: 12 + insets.bottom, backgroundColor: c.surface, borderColor: c.line }]}>{children}</View>
+    <View style={[styles.actionBar, { paddingHorizontal: 20 + inset, paddingBottom: 12 + insets.bottom, backgroundColor: c.surface, borderColor: c.line }]}>{children}</View>
   );
 }
 
@@ -672,14 +679,14 @@ const styles = StyleSheet.create({
   iconTile: { alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
   back: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
-  scroll: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
+  scroll: { paddingBottom: 24, gap: 12 },
   hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 4 },
   heroInfo: { paddingTop: 2 },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 10 },
   sectionLabel: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   busyRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actionBar: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, gap: 10 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 10 },
+  actionBar: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, gap: 10 },
+  empty: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', padding: 32, gap: 10 },
   emptyIcon: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   btn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, overflow: 'hidden' },
   segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3, gap: 3 },
@@ -737,6 +744,12 @@ export function InfoTip({
   const open = () => icon.current?.measureInWindow((x, y, w, h) => setAnchor({ x, y, w, h }));
   const close = () => setAnchor(null);
 
+  // As wide as a phone's screen allows; on a tablet a smaller bubble, kept near the icon.
+  const page = useWindowDimensions().width;
+  const width = Math.min(page - BUBBLE_INSET * 2, BUBBLE_MAX);
+  const center = anchor ? anchor.x + anchor.w / 2 : 0;
+  const left = Math.max(BUBBLE_INSET, Math.min(center - width / 2, page - BUBBLE_INSET - width));
+
   return (
     <>
       <Pressable
@@ -753,9 +766,9 @@ export function InfoTip({
       <Modal transparent visible={anchor != null} animationType="fade" onRequestClose={close} statusBarTranslucent>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Close">
           {anchor ? (
-            <View style={[tipStyles.bubble, { top: anchor.y + anchor.h + 10, backgroundColor: c.ink }]}>
+            <View style={[tipStyles.bubble, { top: anchor.y + anchor.h + 10, left, width, backgroundColor: c.ink }]}>
               {/* Points at the icon. */}
-              <View style={[tipStyles.arrow, { left: anchor.x + anchor.w / 2 - BUBBLE_INSET - 7, backgroundColor: c.ink }]} />
+              <View style={[tipStyles.arrow, { left: center - left - 7, backgroundColor: c.ink }]} />
               <Txt v="body" color={c.bg}>
                 {text}
               </Txt>
@@ -768,12 +781,11 @@ export function InfoTip({
 }
 
 const BUBBLE_INSET = 16;
+const BUBBLE_MAX = 440;
 
 const tipStyles = StyleSheet.create({
   bubble: {
     position: 'absolute',
-    left: BUBBLE_INSET,
-    right: BUBBLE_INSET,
     padding: 16,
     borderRadius: radius.md + 2,
     shadowColor: '#000',

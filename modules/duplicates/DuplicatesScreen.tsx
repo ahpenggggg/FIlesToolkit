@@ -242,9 +242,12 @@ export default function DuplicatesScreen() {
           data={rows}
           keyExtractor={(r) => (r.type === 'folder' ? `folder:${r.folder}` : r.group.id)}
           getItemType={(r) => r.type}
+          overrideItemLayout={(layout, r, _index, max) => {
+            layout.span = r.type === 'folder' ? max : 1;
+          }}
           extraData={{ selected, renames, deleting }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
-          ItemSeparatorComponent={Gap}
+          cards={12}
           backToTop
           resetKey={search.q}
           keyboardShouldPersistTaps="handled"
@@ -522,8 +525,6 @@ function Tile({
     </Pressable>
   );
 }
-
-const Gap = () => <View style={{ height: 12 }} />;
 
 /** Groups under their folder's heading, folders in natural order. Every group is of one folder (Within folders). */
 function folderRows(groups: DupGroup[]): Row[] {

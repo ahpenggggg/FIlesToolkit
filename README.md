@@ -66,7 +66,8 @@ src/tools.ts             Tool registry: the home screen and tool headers are bui
 src/app/                 Expo Router routes: _layout.tsx (stack), index.tsx (home), one file per tool
 src/shell/               PermissionGate.tsx (launch permission check)
 src/ui/                  Design system: theme.ts (brand colours, type), components.tsx (ToolScreen and
-                         every shared control), Sheet.tsx (the full-screen sheet behind every picker),
+                         every shared control), Sheet.tsx (the sheet behind every picker, a dialog on
+                         tablets), layout.ts (tablet widths and columns),
                          FastList.tsx (FlashList with fast scroller and back-to-top button),
                          FileGrid.tsx (thumbnail tiles and the list / thumbnails switch in System cleaner)
 src/lib/                 settings.ts (persisted state, AsyncStorage), tasks.ts (one task at a time), lastTool.ts,

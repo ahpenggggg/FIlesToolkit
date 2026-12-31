@@ -400,7 +400,7 @@ export default function ImageCompressScreen() {
         extraData={rowState}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, flexGrow: 1 }}
         ListHeaderComponent={header}
-        ItemSeparatorComponent={Gap}
+        cards={8}
         backToTop
         resetKey={search.q}
         keyboardShouldPersistTaps="handled"
@@ -494,8 +494,6 @@ function BatchPanel(p: {
 
 const PENDING: JobStatus = { kind: 'pending' };
 const sizeLabel = (s: { width: number; height: number } | null | undefined) => (s ? `${s.width}×${s.height}` : null);
-const Gap = () => <View style={{ height: 8 }} />;
-
 const ImageRow = memo(function ImageRow({
   v,
   status,

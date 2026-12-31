@@ -59,7 +59,7 @@ export function PermissionGate() {
     >
       <ScrollView contentContainerStyle={styles.body}>
         <Txt v="body" color={c.muted}>
-          FileToolkit works on files on this phone and never uploads them. Each tool needs one of these.
+          FileToolkit works on files on this device and never uploads them. Each tool needs one of these.
         </Txt>
         <PermissionRow
           icon="image-multiple-outline"

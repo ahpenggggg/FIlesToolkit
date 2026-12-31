@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View, useColorScheme } from 'react-native';
+import { Alert, Pressable, StyleSheet, View, useColorScheme, type StyleProp, type ViewStyle } from 'react-native';
 import { errorMessage, isCancelled } from '@/lib/errors';
 import { bytes, plural } from '@/lib/format';
 import { leaveTool } from '@/lib/leave';
@@ -17,9 +17,11 @@ import {
   ProgressCard,
   SectionLabel,
   Segmented,
+  TABLET_MIN,
   ToolScreen,
   Txt,
   radius,
+  usePageWidth,
   usePalette,
   type Action,
 } from '@/ui';
@@ -131,6 +133,7 @@ export default function StorageScreen() {
     }
   };
 
+  const sideBySide = usePageWidth() >= TABLET_MIN;
   const slices = useMemo(() => (scan && volume ? breakdown(volume, scan) : []), [scan, volume]);
   const tint = (k: SliceKey) => SLICE_TINT[k][dark ? 1 : 0];
   const used = volume ? volume.total - volume.free : 0;
@@ -183,19 +186,21 @@ export default function StorageScreen() {
 
       {scan ? (
         <>
-          <Card style={{ gap: 4 }}>
-            <SectionLabel>What uses it</SectionLabel>
-            {slices.map((s) => (
-              <SliceRow key={s.key} slice={s} color={tint(s.key)} of={used} />
-            ))}
-            {scan.unreadable.length > 0 ? (
-              <Txt v="caption" color={c.muted} style={{ marginTop: 6 }}>
-                Apps keep their data in folders Android doesn&apos;t let other apps read (Android/data, Android/obb); that space is counted under apps.
-              </Txt>
-            ) : null}
-          </Card>
+          <View style={sideBySide ? styles.pair : { gap: 12 }}>
+            <Card style={[{ gap: 4 }, sideBySide && { flex: 1 }]}>
+              <SectionLabel>What uses it</SectionLabel>
+              {slices.map((s) => (
+                <SliceRow key={s.key} slice={s} color={tint(s.key)} of={used} />
+              ))}
+              {scan.unreadable.length > 0 ? (
+                <Txt v="caption" color={c.muted} style={{ marginTop: 6 }}>
+                  Apps keep their data in folders Android doesn&apos;t let other apps read (Android/data, Android/obb); that space is counted under apps.
+                </Txt>
+              ) : null}
+            </Card>
 
-          <FreeUpCard scan={scan} />
+            <FreeUpCard scan={scan} style={sideBySide && { flex: 1 }} />
+          </View>
 
           <Segmented
             options={[
@@ -238,7 +243,7 @@ export default function StorageScreen() {
         extraData={parentSize}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, flexGrow: 1 }}
         ListHeaderComponent={header}
-        ItemSeparatorComponent={Gap}
+        cards={8}
         backToTop
         resetKey={`${view}:${path}`}
         labelFor={(r) => r.name}
@@ -246,7 +251,7 @@ export default function StorageScreen() {
           scan && view === 'folders' && listing?.path === path ? (
             <EmptyState icon="folder-outline" title="Nothing in this folder" />
           ) : !scan && !scanning ? (
-            <EmptyState icon="chart-donut" title="Ready when you are" body="Tap Analyse storage to read your storage. It takes a minute or two on a full phone." />
+            <EmptyState icon="chart-donut" title="Ready when you are" body="Tap Analyse storage to read your storage. It takes a minute or two on a full device." />
           ) : null
         }
         renderItem={({ item }) =>
@@ -287,12 +292,12 @@ function SliceRow({ slice, color, of }: { slice: Slice; color: string; of: numbe
 }
 
 /** Where to go to free space: the cleaners (pick one when there are several), then tools for the biggest types. */
-function FreeUpCard({ scan }: { scan: StorageScan }) {
+function FreeUpCard({ scan, style }: { scan: StorageScan; style?: StyleProp<ViewStyle> }) {
   const c = usePalette();
   const tools = cleanupTools(scan);
   const cleaners = tools.filter((t) => t.group === 'Storage cleanup' && t.key !== 'storage').length;
   return (
-    <Card style={{ gap: 4 }}>
+    <Card style={[{ gap: 4 }, style]}>
       <SectionLabel>Free up space</SectionLabel>
       <Txt v="caption" color={c.muted} style={{ marginBottom: 4 }}>
         {cleaners > 1 ? 'Pick a cleaner, or shrink and sort what takes the most room.' : 'Clean up, or shrink and sort what takes the most room.'}
@@ -403,9 +408,8 @@ function Share({ part, of }: { part: number; of: number }) {
   );
 }
 
-const Gap = () => <View style={{ height: 8 }} />;
-
 const styles = StyleSheet.create({
+  pair: { flexDirection: 'row', gap: 12 },
   bar: { flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden' },
   slice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   dot: { width: 10, height: 10, borderRadius: 5 },

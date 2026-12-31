@@ -201,7 +201,7 @@ export default function CleanerScreen() {
   if (phase === 'scanning') {
     return (
       <ToolScreen tool="cleaner">
-        <ProgressCard progress={progress} hint="Reads every folder on this phone's storage. Nothing is deleted until you choose." onCancel={() => Cleaner!.cancel()} />
+        <ProgressCard progress={progress} hint="Reads every folder on this device's storage. Nothing is deleted until you choose." onCancel={() => Cleaner!.cancel()} />
       </ToolScreen>
     );
   }
@@ -259,7 +259,8 @@ export default function CleanerScreen() {
         <FastList
           // The two views lay out differently: each starts its own list.
           key={grid ? `grid${columns}` : 'list'}
-          numColumns={grid ? columns : 1}
+          numColumns={grid ? columns : undefined}
+          cards={grid ? undefined : 0}
           overrideItemLayout={(layout, r, _index, max) => {
             layout.span = r.type === 'head' ? max : 1;
           }}
@@ -366,7 +367,7 @@ export default function CleanerScreen() {
           </View>
         ))}
       </Card>
-      <Notice message="Scans the whole phone and SD card, except Android/data and Android/obb. Cleaned items are deleted for good, not moved to Trash." />
+      <Notice message="Scans the whole device and SD card, except Android/data and Android/obb. Cleaned items are deleted for good, not moved to Trash." />
     </ToolScreen>
   );
 }

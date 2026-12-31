@@ -171,7 +171,7 @@ export default function FolderRenameScreen() {
         keyExtractor={(e) => e.uri}
         ListHeaderComponent={header}
         contentContainerStyle={styles.content}
-        ItemSeparatorComponent={Gap}
+        cards={12}
         keyboardShouldPersistTaps="handled"
         backToTop
         resetKey={search.q}
@@ -190,8 +190,6 @@ export default function FolderRenameScreen() {
 }
 
 const EMPTY: PlannedFolder[] = [];
-const Gap = () => <View style={{ height: 12 }} />;
-
 function EntryRow({ entry }: { entry: PlannedFolder }) {
   const c = usePalette();
   const unchanged = isUnchanged(entry);

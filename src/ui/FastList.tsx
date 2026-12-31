@@ -1,7 +1,8 @@
 import { FlashList, type FlashListProps, type FlashListRef } from '@shopify/flash-list';
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { isValidElement, useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Animated, Pressable, StyleSheet, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Icon, Txt } from './components';
+import { useCardColumns, usePageInset } from './layout';
 import { radius, usePalette } from './theme';
 
 const THUMB = 52;
@@ -16,6 +17,8 @@ type Props<T> = Omit<FlashListProps<T>, 'onScroll' | 'ref'> & {
   minScreens?: number;
   /** When this changes (e.g. a new search), the list jumps back to its first item. */
   resetKey?: string;
+  /** Rows are separate cards with this much space under each: two side by side where there is room (a tablet in landscape). */
+  cards?: number;
 };
 
 /** Scroll geometry, kept outside React state so scrolling never re-renders the list. */
@@ -31,9 +34,9 @@ interface Geometry {
 /**
  * A long list that stays quick: FlashList (rows are recycled, only what's on screen is drawn),
  * a fast scroller (drag the thumb on the right edge to jump anywhere, with a label bubble), and an
- * optional back-to-top button.
+ * optional back-to-top button. On a tablet the rows stay centred at a readable width, unless they are in columns.
  */
-export function FastList<T>({ labelFor, backToTop = false, minScreens = 3, resetKey, data, ...props }: Props<T>) {
+export function FastList<T>({ labelFor, backToTop = false, minScreens = 3, resetKey, data, cards, ...props }: Props<T>) {
   const c = usePalette();
   const list = useRef<FlashListRef<T>>(null);
   const geo = useRef<Geometry>({ content: 0, viewport: 0, track: 0, thumb: 0, dragStart: 0, dragging: false });
@@ -150,6 +153,15 @@ export function FastList<T>({ labelFor, backToTop = false, minScreens = 3, reset
     onResponderTerminate: endDrag,
   };
 
+  const cardColumns = useCardColumns();
+  const columns = props.numColumns && props.numColumns > 1 ? props.numColumns : cards != null ? cardColumns : 1;
+  const inset = usePageInset();
+  // Half the space between two cards goes on each card's side, and comes off the list's own padding.
+  const half = cards != null && columns > 1 ? Math.max(cards, 8) / 2 : 0;
+  const content = StyleSheet.flatten(props.contentContainerStyle) ?? {};
+  const side = Number(content.paddingHorizontal ?? 0);
+  const { ListHeaderComponent: Header, renderItem } = props;
+
   return (
     <View
       style={styles.root}
@@ -161,6 +173,20 @@ export function FastList<T>({ labelFor, backToTop = false, minScreens = 3, reset
     >
       <FlashList
         {...props}
+        numColumns={columns}
+        contentContainerStyle={{ ...content, paddingHorizontal: columns > 1 ? side - half : side + inset }}
+        ListHeaderComponent={
+          columns > 1 && Header ? (
+            <View style={{ paddingHorizontal: Math.max(half, inset) }}>{isValidElement(Header) ? Header : <Header />}</View>
+          ) : (
+            Header
+          )
+        }
+        renderItem={
+          cards != null && renderItem
+            ? (info) => <View style={{ flex: 1, paddingHorizontal: half, paddingBottom: cards }}>{renderItem(info)}</View>
+            : renderItem
+        }
         ref={list}
         data={data}
         onScroll={onScroll}
